@@ -1,0 +1,1020 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PDF Case Stamp Auto-Crop</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;900&family=Rubik:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  :root { --red:#d93025; --blue:#1a73e8; --bg:#f4f5f7; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; background:var(--bg); color:#222; }
+  header { background:#fff; border-bottom:1px solid #ddd; padding:12px 20px; display:flex; gap:16px; align-items:center; flex-wrap:wrap; position:sticky; top:0; z-index:10; }
+  header h1 { font-size:18px; margin:0 12px 0 0; }
+  button, .btn { background:var(--blue); color:#fff; border:0; border-radius:6px; padding:8px 14px; font-size:14px; cursor:pointer; }
+  button.secondary { background:#fff; color:#333; border:1px solid #ccc; }
+  button:disabled { opacity:.5; cursor:default; }
+  label.opt { font-size:14px; display:flex; gap:6px; align-items:center; }
+  #status { font-size:14px; color:#555; }
+  #drop { margin:40px auto; max-width:640px; border:2px dashed #aaa; border-radius:12px; padding:50px 20px; text-align:center; background:#fff; }
+  #drop.over { border-color:var(--blue); background:#eef4ff; }
+  #drop p { color:#666; }
+  #help { max-width:900px; margin:10px auto; font-size:13px; color:#555; }
+  #pages { display:flex; flex-direction:column; align-items:center; gap:24px; padding:24px; }
+  .page { position:relative; background:#fff; box-shadow:0 1px 6px rgba(0,0,0,.2); cursor:crosshair; user-select:none; }
+  .page img { display:block; width:100%; height:100%; pointer-events:none; }
+  .page .num { position:absolute; left:-44px; top:0; font-size:13px; color:#777; }
+  .box { position:absolute; border:2px solid var(--red); background:rgba(217,48,37,.18); }
+  .box.manual { border-color:#e37400; background:rgba(227,116,0,.18); }
+  .box .lbl { position:absolute; top:-18px; left:-2px; font-size:11px; background:var(--red); color:#fff; padding:1px 4px; white-space:nowrap; border-radius:3px 3px 0 0; }
+  .box.manual .lbl { background:#e37400; }
+  .box .del { position:absolute; top:-9px; right:-9px; width:18px; height:18px; border-radius:50%; background:#222; color:#fff; font-size:12px; line-height:18px; text-align:center; cursor:pointer; }
+  .box .h { position:absolute; right:-5px; bottom:-5px; width:10px; height:10px; background:#222; cursor:nwse-resize; }
+  .box.linked { border-style:dashed; }
+  .box.sel { outline:3px solid #ffd479; outline-offset:2px; }
+  .modal { position:fixed; inset:0; z-index:50; background:rgba(5,10,24,.6); display:flex; align-items:center; justify-content:center; }
+  .modal .dlg { width:min(460px, 94vw); background:#142244; color:#eef3ff; border:1px solid #2f4672; border-radius:12px; padding:18px 20px; box-shadow:0 20px 60px rgba(0,0,0,.5); font-size:14px; }
+  .modal h3 { margin:0 0 2px; font-size:17px; }
+  .modal .sub { margin:0 0 12px; color:#b3c3e4; font-size:13px; }
+  .modal fieldset { border:1px solid #2f4672; border-radius:8px; padding:8px 12px 12px; margin:0 0 12px; }
+  .modal legend { padding:0 6px; color:#b3c3e4; }
+  .modal .grid { display:grid; grid-template-columns:1fr 1fr; gap:10px 16px; }
+  .modal .grid label { display:flex; align-items:center; gap:7px; cursor:pointer; }
+  .modal .grid label.pages { grid-column:1 / -1; }
+  .modal input[type=text] { flex:1; min-width:0; background:#0f1b3a; color:#eef3ff; border:1px solid #2f4672; border-radius:6px; padding:6px 8px; font:inherit; }
+  .modal input[type=text].bad { border-color:#ff8b9c; }
+  .modal .row { display:flex; align-items:center; gap:10px; }
+  .modal select { flex:1; background:#0f1b3a; color:#eef3ff; border:1px solid #2f4672; border-radius:6px; padding:6px 8px; font:inherit; }
+  .modal .preview { margin:12px 0 4px; min-height:20px; color:#7dffa8; }
+  .modal .preview.bad { color:#ff8b9c; }
+  .modal .tip { margin:0 0 14px; font-size:12px; color:#b3c3e4; }
+  .modal .btns { display:flex; justify-content:flex-end; gap:8px; }
+  .box .acts { position:absolute; top:100%; left:-2px; display:none; gap:2px; padding-top:2px; z-index:5; }
+  .box:hover .acts { display:flex; }
+  .box .acts span { font-size:11px; background:#222; color:#fff; padding:1px 5px; cursor:pointer; border-radius:0 0 3px 3px; white-space:nowrap; }
+  .box .acts span:hover { background:var(--blue); }
+  label.opt.adv { background:#fff4e5; border:1px solid #e37400; border-radius:6px; padding:6px 10px; }
+  #tabs { flex-basis:100%; display:flex; gap:6px; flex-wrap:wrap; }
+  #tabs button { background:#fff; color:#333; border:1px solid #ccc; padding:5px 10px; font-size:13px; max-width:320px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #tabs button.active { background:var(--blue); color:#fff; border-color:var(--blue); }
+  #tabs button .cnt { opacity:.75; }
+  #history { max-width:640px; margin:0 auto 40px; background:#fff; border:1px solid #ddd; border-radius:12px; padding:14px 18px; }
+  #history .top { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+  #history h3 { margin:0; font-size:16px; }
+  #history .sum { font-size:13px; color:#555; margin:4px 0 10px; }
+  #history button { padding:4px 10px; font-size:12px; }
+  #history .list { max-height:360px; overflow:auto; }
+  #history table { width:100%; border-collapse:collapse; font-size:13px; table-layout:fixed; }
+  #history th { text-align:left; color:#666; font-weight:600; border-bottom:1px solid #ddd; padding:4px 6px; position:sticky; top:0; background:#fff; }
+  #history td { border-bottom:1px solid #f0f0f0; padding:4px 6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #history .st-ok { color:#188038; } #history .st-open { color:#666; } #history .st-bad { color:var(--red); }
+  .hidden { display:none !important; }
+  #src { text-align:center; font-size:12px; margin:0 0 18px; } #src a { color:var(--muted); }
+
+  /* ===== Tema (override gaya asal) ===== */
+  #drop { position:relative; overflow:hidden; max-width:none; margin:0; border:0; border-radius:0; background:transparent;
+          min-height:640px; padding:24px 32px; text-align:left; display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:20px; }
+  #drop.over { background:transparent; }
+  #drop p { margin:0; }
+  #drop h1 { margin:0; }
+  .zone { display:flex; flex-direction:column; align-items:center; gap:10px; text-align:center; padding:26px 18px; cursor:pointer; }
+  .zone input { max-width:100%; font:inherit; font-size:13px; color:inherit; }
+  .zone input::file-selector-button { font:inherit; font-weight:700; border:0; border-radius:99px; padding:10px 18px; margin-right:10px; cursor:pointer; background:var(--accent); color:var(--ink); }
+  .zone small, .zone .note { font-size:13px; line-height:1.5; opacity:.9; }
+  .when { display:none !important; }
+  body[data-scene=idle] .when.idle, body[data-scene=working] .when.working,
+  body[data-scene=done] .when.done, body[data-scene=warn] .when.warn { display:block !important; }
+  header { background:var(--bar); border-color:var(--line); }
+  header h1 { color:var(--title); }
+  button, .btn { background:var(--accent); color:var(--ink); font-family:inherit; font-weight:700; }
+  button.secondary, #tabs button { background:transparent; color:var(--text); border:1px solid var(--line); }
+  #tabs button.active { background:var(--accent); color:var(--ink); border-color:var(--accent); }
+  #status { color:var(--text); }
+  label.opt.adv { background:#fff4e5; color:#4a2a00; }
+  #history { position:relative; background:var(--panel); border-color:var(--line); margin-top:28px; max-width:900px; }
+  #history td.act { overflow:visible; }
+  #history td.act button { padding:3px 8px; font-size:12px; margin-right:4px; }
+  .zone button.open { font-size:15px; border-radius:99px; padding:11px 22px; }
+  #history th { background:var(--panel); color:var(--muted); border-color:var(--line); }
+  #history td { border-color:var(--line); }
+  #history .sum, #history .st-open { color:var(--muted); }
+  #history .st-ok { color:#7dffa8; } #history .st-bad { color:#ff8b9c; }
+  #help { color:var(--muted); padding:0 20px; }
+  .page { color:#222; }
+  .page .num { color:var(--muted); }
+  /* Maskot kecil semasa edit - tidak menghalang klik */
+  #buddy { position:fixed; right:10px; bottom:8px; width:170px; z-index:20; pointer-events:none; text-align:center; }
+  #buddy.off { display:none; }
+  #buddy svg { width:100%; height:auto; overflow:visible; }
+  #buddy .say { display:inline-block; background:#fff; color:#12102a; border-radius:16px; padding:8px 12px; font-size:13px; font-weight:700; box-shadow:0 4px 14px rgba(0,0,0,.35); }
+  @media (max-width:1280px) { #buddy { width:110px; } body[data-scene=idle] #buddy { display:none; } }
+  #burst { position:fixed; left:50%; top:50%; z-index:30; pointer-events:none; }
+  #burst span { position:absolute; }
+  #burst i { display:block; height:10px; border-radius:5px; animation:boom 1.3s ease-out both; }
+  @keyframes boom { from{transform:translateX(60px) scale(1.5)} to{transform:translateX(520px) scale(0)} }
+  @keyframes pop { from{transform:scale(0)} 70%{transform:scale(1.12)} to{transform:scale(1)} }
+  @media (prefers-reduced-motion:reduce) { *, *::before { animation:none !important; } #burst { display:none; } }
+
+  :root { --accent:#22e6ff; --ink:#07041a; --bar:#0d0930; --panel:#110c38; --line:#3b2f7a; --title:#22e6ff; --text:#e6e2ff; --muted:#b4acea; }
+  body { background:#07041a; color:#fff; font-family:Rubik,system-ui,sans-serif; }
+  header h1, #drop h1, .orb { font-family:Orbitron,Rubik,sans-serif; }
+  #drop::before { content:''; position:absolute; left:-50%; right:-50%; bottom:-40px; height:420px; transform:perspective(420px) rotateX(63deg); opacity:.6;
+    background-image:linear-gradient(#ff2bd6 2px,transparent 2px),linear-gradient(90deg,#22e6ff 2px,transparent 2px); background-size:80px 80px; animation:grid 1.4s linear infinite; }
+  .col { position:relative; flex:1 1 340px; max-width:420px; display:flex; flex-direction:column; gap:18px; }
+  #drop h1 { font-size:46px; font-weight:900; line-height:1.15; text-shadow:0 0 24px #ff2bd6; }
+  #drop .lead { font-size:17px; line-height:1.55; color:#c7c0f5; }
+  .zone { border:2px dashed #22e6ff; border-radius:18px; background:#0f0a33e6; box-shadow:0 0 30px #22e6ff55; }
+  #drop.over .zone { background:#1d1566; box-shadow:0 0 60px #22e6ff; }
+  .zone b.big { font-family:Orbitron,sans-serif; font-size:17px; color:#22e6ff; }
+  .meter { display:flex; justify-content:space-between; font-size:13px; }
+  .track { height:14px; border:2px solid #ff2bd6; border-radius:99px; overflow:hidden; }
+  #bar { height:100%; width:0; background:#ff2bd6; box-shadow:0 0 18px #ff2bd6; }
+  .stage3d { position:relative; flex:0 1 330px; height:480px; perspective:900px; display:flex; align-items:center; justify-content:center; }
+  .doc { position:relative; width:290px; height:400px; background:#f4f2ff; border-radius:14px; box-shadow:0 0 60px #22e6ff; animation:turn 7s ease-in-out infinite; }
+  .doc .beam { position:absolute; left:-18px; right:-18px; height:6px; background:#ff2bd6; box-shadow:0 0 24px 8px #ff2bd6; animation:scan 2.4s ease-in-out infinite; }
+  .stamp { position:absolute; display:block; }
+  .s1 { right:24px; top:22px; width:92px; height:56px; border:5px solid #e8204e; border-radius:10px; rotate:-10deg; }
+  .s2 { left:30px; bottom:28px; width:54px; height:54px; background:repeating-conic-gradient(#e8204e 0 90deg,#fbd0da 90deg 180deg) 0 0/18px 18px; }
+  .s3 { right:30px; bottom:36px; width:100px; height:26px; background:#e8204e; border-radius:5px; }
+  body[data-scene=working] .stamp { background:#ff8a1e; border:0; border-radius:50%; box-shadow:0 0 30px #ff8a1e; animation:burn 1.2s infinite; }
+  .pet { position:relative; flex:0 1 380px; text-align:center; }
+  .pet .say { display:inline-block; background:#fff; color:#07041a; border-radius:18px; padding:10px 18px; font-weight:700; animation:pop .6s .4s both; }
+  .dragon { max-width:100%; overflow:visible; animation:hover 2.4s ease-in-out infinite; }
+  .dragon .fire { opacity:0; } body[data-scene=working] .dragon .fire { opacity:1; }
+  @keyframes grid { to { background-position:0 80px,80px 0; } }
+  @keyframes turn { 0%,100%{transform:rotateY(-28deg) rotateX(6deg) translateY(0)} 50%{transform:rotateY(22deg) rotateX(-4deg) translateY(-18px)} }
+  @keyframes scan { 0%,100%{top:0} 50%{top:392px} }
+  @keyframes hover { 50%{transform:translateY(-22px)} }
+  @keyframes wing { 50%{transform:rotate(-26deg) scaleY(.8)} }
+  @keyframes fire { 50%{transform:scale(1.16,.82)} }
+  @keyframes burn { 0%,30%{opacity:1;transform:scale(1)} 70%,100%{opacity:0;transform:scale(1.8) translateY(-30px)} }
+
+  /* ===== Tema Gunung Malam ===== */
+  :root { --accent:#ffd479; --ink:#241a04; --bar:#101a36; --panel:#142244; --line:#2f4672; --title:#ffd98a; --text:#eef3ff; --muted:#b3c3e4; }
+  body { background:#0a1226; color:var(--text); }
+  #drop::before { display:none; }
+  #latar { position:absolute; inset:0; overflow:hidden; pointer-events:none; background:linear-gradient(#0a1230 0%,#182a55 55%,#3d5a8a 82%,#3d5a8a 100%); }
+  #l-gunung { position:absolute; inset:0; }
+  #l-gunung svg { position:absolute; left:0; bottom:0; width:100%; height:260px; }
+  #l-gunung path:nth-of-type(1) { fill:#2a416f; }
+  #l-gunung path:nth-of-type(2) { fill:#1a2c53; }
+  #l-gunung path:nth-of-type(3) { fill:#0a1226; }
+  #l-gunung .star { position:absolute; border-radius:50%; background:#fff; animation:twinkle 5s ease-in-out infinite; }
+  #l-gunung .moon { position:absolute; right:3%; top:22px; width:110px; height:110px; border-radius:50%; background:#ffeab0; box-shadow:0 0 60px 16px #ffd47944; }
+  #l-gunung .meteor { position:absolute; left:62%; top:40px; width:110px; height:2px; background:linear-gradient(90deg,#fff,transparent); rotate:-28deg; opacity:0; animation:meteor 9s ease-in infinite; }
+  @keyframes twinkle { 0%,100%{opacity:.2} 50%{opacity:.85} }
+  @keyframes meteor { 0%,82%{transform:translateX(0);opacity:0} 86%{opacity:1} 100%{transform:translateX(-360px);opacity:0} }
+  header { background:var(--bar); }
+  #drop h1 { text-shadow:0 4px 18px #050a18aa; }
+  #drop .lead { color:#d3def5; }
+  .zone { border-color:var(--accent); background:#0f1b3ae6; box-shadow:0 14px 34px #050a1877; }
+  #drop.over .zone { background:#1d315e; box-shadow:0 0 40px #ffd47988; }
+  .zone b.big { color:var(--accent); }
+  .track { border-color:#8fd8ff; }
+  #bar { background:#8fd8ff; box-shadow:0 0 12px #8fd8ff; }
+  .doc { box-shadow:0 0 44px #8fd8ff66; }
+  .doc .beam { background:#8fd8ff; box-shadow:0 0 16px 5px #8fd8ff88; }
+  .dragon [fill="#3CF0B4"] { fill:#6fd8b4; }
+  .dragon [fill="#2FD6A0"] { fill:#4bbd98; }
+  .dragon [fill="#6BFFD0"] { fill:#9ceace; }
+  .dragon [fill="#FF2BD6"] { fill:#ff9e7a; }
+</style>
+</head>
+<body data-scene="idle">
+<header>
+  <h1> PDF Case Stamp Auto-Crop</h1>
+  <button id="btnSave" disabled title="Save into the original file (Ctrl+S)">💾 Save</button>
+  <button id="btnSaveAll" class="hidden">💾 Save all</button>
+  <button class="secondary" id="btnReset" disabled>Close files</button>
+  <button class="secondary hidden" id="btnAdv" disabled title="Choose which pages the selected box is used on (click a box first)">⧉ Advanced Crop</button>
+  <span id="status"></span>
+  <nav id="tabs" class="hidden"></nav>
+</header>
+
+<div id="drop">
+  <div id="latar" aria-hidden="true"><div id="l-gunung"><i class="star" style="left:14.3%;top:10.2%;width:4px;height:4px;animation-delay:2.2s"></i><i class="star" style="left:66.1%;top:28.3%;width:2px;height:2px;animation-delay:1.1s"></i><i class="star" style="left:77.0%;top:55.9%;width:3px;height:3px;animation-delay:0.8s"></i><i class="star" style="left:14.9%;top:55.1%;width:3px;height:3px;animation-delay:4.8s"></i><i class="star" style="left:73.4%;top:8.6%;width:2px;height:2px;animation-delay:4.4s"></i><i class="star" style="left:97.0%;top:52.1%;width:2px;height:2px;animation-delay:0.8s"></i><i class="star" style="left:97.4%;top:26.8%;width:4px;height:4px;animation-delay:2.1s"></i><i class="star" style="left:31.9%;top:45.6%;width:3px;height:3px;animation-delay:0.1s"></i><i class="star" style="left:43.7%;top:4.1%;width:4px;height:4px;animation-delay:1.7s"></i><i class="star" style="left:50.7%;top:6.8%;width:3px;height:3px;animation-delay:4.9s"></i><i class="star" style="left:95.3%;top:9.2%;width:2px;height:2px;animation-delay:1.3s"></i><i class="star" style="left:88.9%;top:13.7%;width:2px;height:2px;animation-delay:3.8s"></i><i class="star" style="left:83.4%;top:42.9%;width:4px;height:4px;animation-delay:4.7s"></i><i class="star" style="left:15.5%;top:57.2%;width:4px;height:4px;animation-delay:2.9s"></i><i class="star" style="left:9.7%;top:6.4%;width:3px;height:3px;animation-delay:3.4s"></i><i class="star" style="left:87.8%;top:18.9%;width:4px;height:4px;animation-delay:0.1s"></i><i class="star" style="left:78.8%;top:7.9%;width:2px;height:2px;animation-delay:4.3s"></i><i class="star" style="left:26.7%;top:10.2%;width:2px;height:2px;animation-delay:0.1s"></i><i class="star" style="left:90.9%;top:18.8%;width:4px;height:4px;animation-delay:0.6s"></i><i class="star" style="left:92.0%;top:60.2%;width:2px;height:2px;animation-delay:1.3s"></i><i class="star" style="left:20.6%;top:21.4%;width:2px;height:2px;animation-delay:1.5s"></i><i class="star" style="left:29.1%;top:32.5%;width:2px;height:2px;animation-delay:0.9s"></i><i class="star" style="left:79.0%;top:61.7%;width:3px;height:3px;animation-delay:0.2s"></i><i class="star" style="left:72.1%;top:35.5%;width:2px;height:2px;animation-delay:0.9s"></i><i class="star" style="left:24.8%;top:29.4%;width:4px;height:4px;animation-delay:3.3s"></i><i class="star" style="left:64.7%;top:35.2%;width:4px;height:4px;animation-delay:4.4s"></i><i class="star" style="left:67.7%;top:61.0%;width:3px;height:3px;animation-delay:1.7s"></i><i class="star" style="left:40.3%;top:23.5%;width:2px;height:2px;animation-delay:0.3s"></i><i class="star" style="left:2.4%;top:39.9%;width:2px;height:2px;animation-delay:4.4s"></i><i class="star" style="left:16.8%;top:8.0%;width:4px;height:4px;animation-delay:4.2s"></i><i class="star" style="left:59.1%;top:43.9%;width:3px;height:3px;animation-delay:0.2s"></i><i class="star" style="left:16.3%;top:29.3%;width:2px;height:2px;animation-delay:1.3s"></i><i class="star" style="left:95.3%;top:35.3%;width:3px;height:3px;animation-delay:1.2s"></i><i class="star" style="left:22.1%;top:13.8%;width:3px;height:3px;animation-delay:1.7s"></i><i class="star" style="left:47.0%;top:32.7%;width:2px;height:2px;animation-delay:1.0s"></i><i class="star" style="left:9.8%;top:51.2%;width:2px;height:2px;animation-delay:0.7s"></i><i class="star" style="left:39.2%;top:20.7%;width:2px;height:2px;animation-delay:3.1s"></i><i class="star" style="left:57.8%;top:34.2%;width:2px;height:2px;animation-delay:3.8s"></i><i class="star" style="left:75.1%;top:45.5%;width:4px;height:4px;animation-delay:2.5s"></i><i class="star" style="left:71.2%;top:40.9%;width:3px;height:3px;animation-delay:0.2s"></i><i class="star" style="left:72.2%;top:50.9%;width:4px;height:4px;animation-delay:0.7s"></i><i class="star" style="left:81.2%;top:37.5%;width:2px;height:2px;animation-delay:4.5s"></i><i class="star" style="left:9.3%;top:5.5%;width:2px;height:2px;animation-delay:3.2s"></i><i class="star" style="left:37.5%;top:29.6%;width:2px;height:2px;animation-delay:0.3s"></i><i class="star" style="left:61.7%;top:43.2%;width:2px;height:2px;animation-delay:2.4s"></i><i class="star" style="left:45.3%;top:7.1%;width:2px;height:2px;animation-delay:4.7s"></i><i class="moon"></i><i class="meteor"></i><svg viewBox="0 0 1200 260" preserveAspectRatio="none"><path d="M0 260V150L140 60l110 90L390 30l170 140L700 80l130 100L990 40l210 150v70Z" fill="#2a1a66"/><path d="M0 260V190l190-80 150 100 180-90 190 110 200-100 150 80 140-60v110Z" fill="#190f46"/><path d="M0 260v-34q150-60 300-14t330-8q170-48 330 8t240-6v54Z" fill="#07041a"/></svg></div></div>
+  <div class="col">
+    <h1>BURN THE<br>STAMPS</h1>
+    <p class="lead">Baby dragon scans your case PDFs and torches every stamp it finds.</p>
+    <div class="zone">
+      <b class="big">OPEN CASE PDFs</b>
+      <button type="button" id="btnOpen" class="open">📂 Open PDF files</button>
+      <input type="file" id="fileInput" class="hidden" accept="application/pdf" multiple>
+      <span class="note">Up to <b>10 files</b>, each in its own tab to check &amp; edit.<br><b>💾 Save (Ctrl+S)</b> writes straight into the <b>same file in the same folder</b> – no download.</span>
+      <small>Open or drag &amp; drop PDF files here. Saving into the file needs <b>Microsoft Edge or Google Chrome</b>; in other browsers the result is downloaded instead.</small>
+    </div>
+    <div class="when working">
+      <div class="meter orb"><span>BURNING</span><span id="pct">0%</span></div>
+      <div class="track"><div id="bar"></div></div>
+    </div>
+  </div>
+  <div class="stage3d" aria-hidden="true">
+    <div class="doc"><svg aria-hidden="true" width="290" height="400" viewBox="0 0 290 400"><path d="M36 120h218M36 148h218M36 176h180M36 204h218M36 232h218M36 260h150M36 288h218" stroke="#B9B3DA" stroke-width="10" stroke-linecap="round"/></svg><span class="stamp s1"></span><span class="stamp s2"></span><span class="stamp s3"></span><span class="beam"></span></div>
+  </div>
+  <div class="pet">
+    <div class="say"><span class="when idle">Rawr! What do you want to burn?</span><span class="when working">RAAAWWRR!!</span><span class="when done">Hik! Dah bersih.</span><span class="when warn">Eh, check amaran tu!</span></div>
+    <svg role="img" aria-label="Cute baby dragon flapping and breathing fire" width="380" height="420" viewBox="0 0 380 420" class="dragon">
+        <path d="M275 190C340 90 380 130 372 220q-30-30-45 5q-22-25-52 10z" fill="#FF2BD6" style="transform-origin:275px 210px;animation:wing .5s ease-in-out infinite"/>
+        <path d="M270 330q80 40 100-30l-30 5q-15 30-60 0z" fill="#2FD6A0"/>
+        <ellipse cx="220" cy="300" rx="85" ry="80" fill="#3CF0B4"/><ellipse cx="200" cy="320" rx="52" ry="56" fill="#FFF3A6"/><path d="M165 300h70M160 325h78M170 350h60" stroke="#F2D75C" stroke-width="5" stroke-linecap="round"/>
+        <path d="M150 90l-10-60 45 45zM255 80l35-50 0 65z" fill="#FFD23F"/>
+        <ellipse cx="205" cy="165" rx="108" ry="98" fill="#3CF0B4"/><ellipse cx="148" cy="205" rx="70" ry="48" fill="#6BFFD0"/>
+        <circle cx="165" cy="145" r="26" fill="#07041A"/><circle cx="250" cy="145" r="26" fill="#07041A"/><circle cx="156" cy="135" r="10" fill="#fff"/><circle cx="241" cy="135" r="10" fill="#fff"/>
+        <ellipse cx="270" cy="195" rx="18" ry="11" fill="#FF8FB5"/><circle cx="112" cy="190" r="6" fill="#07041A"/><circle cx="140" cy="185" r="6" fill="#07041A"/><path d="M115 220q30 22 60 0" fill="none" stroke="#07041A" stroke-width="6" stroke-linecap="round"/>
+        <ellipse cx="150" cy="300" rx="24" ry="18" fill="#2FD6A0"/><ellipse cx="170" cy="378" rx="34" ry="18" fill="#2FD6A0"/><ellipse cx="260" cy="378" rx="34" ry="18" fill="#2FD6A0"/>
+        <g class="fire"><g style="transform-origin:90px 220px;animation:fire .18s infinite"><path d="M95 222C20 150-60 190-150 170c40 40 10 50-30 70c60-5 60 30 30 60C-70 260 20 290 95 222z" fill="#FF6A1E"/><path d="M95 222C40 185-10 205-80 205c30 20 10 30-10 45c55-10 105 20 185-28z" fill="#FFD23F"/></g></g>
+      </svg>
+  </div>
+</div>
+
+<div id="history">
+  <div class="top"><h3>🕘 History</h3><button class="secondary" id="btnClearHist">Clear history</button></div>
+  <div class="sum" id="histSum"></div>
+  <div class="list"><table>
+    <colgroup><col style="width:36px"><col style="width:158px"><col><col style="width:50px"><col style="width:54px"><col style="width:104px"><col style="width:108px"></colgroup>
+    <thead><tr><th>#</th><th>Date &amp; time</th><th>File</th><th>Pages</th><th>Boxes</th><th>Status</th><th></th></tr></thead>
+    <tbody id="histBody"></tbody>
+  </table></div>
+</div>
+
+<div id="advDlg" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="advTitle">
+  <div class="dlg">
+    <h3 id="advTitle">⧉ Advanced Crop</h3>
+    <p class="sub" id="advSub"></p>
+    <fieldset>
+      <legend>Page range</legend>
+      <div class="grid">
+        <label><input type="radio" name="advMode" value="all"> All</label>
+        <label><input type="radio" name="advMode" value="current"> <span id="advCurLbl">Current page</span></label>
+        <label><input type="radio" name="advMode" value="first"> First page</label>
+        <label><input type="radio" name="advMode" value="last"> Last page</label>
+        <label class="pages"><input type="radio" name="advMode" value="pages"> Pages:
+          <input type="text" id="advPages" placeholder="e.g. 1-6, 8-" autocomplete="off"> <span id="advOf">of 1</span></label>
+      </div>
+    </fieldset>
+    <label class="row">Crop:
+      <select id="advParity">
+        <option value="both">Even and odd pages</option>
+        <option value="odd">Odd pages only</option>
+        <option value="even">Even pages only</option>
+      </select>
+    </label>
+    <p class="preview" id="advPreview"></p>
+    <p class="tip">To leave out one page, type the range without it – e.g. <b>1-6, 8-</b> skips page 7. Or press ✕ on the box on that page.</p>
+    <div class="btns"><button class="secondary" id="advCancel">Cancel</button><button id="advOk">OK</button></div>
+  </div>
+</div>
+
+<div id="permDlg" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="permText">
+  <div class="dlg">
+    <h3>💾 Save into the file</h3>
+    <p class="sub" id="permText"></p>
+    <p class="tip">The browser needs your permission to write into a file on your computer.</p>
+    <div class="btns"><button class="secondary" id="permCancel">Cancel</button><button id="permOk">Allow</button></div>
+  </div>
+</div>
+
+<div id="help" class="hidden">
+  <b>Red</b> = detected automatically (eFILING case stamp, QR code, S/N, eFILING note, law report header &amp; logo – CLJ/LNS, MELRU, MLRHU, SLRAU – Syariah journal header &amp; margin letters a–h in scans, page number, corner crop marks, and any header / footer / logo that repeats on most pages). <b>Orange</b> = boxes you draw yourself.
+  Drag on the page to add a box (it is on <b>that page only</b>) · drag a box to move it · drag the black corner to resize.<br>
+  <b>⧉ Advanced Crop</b>: click a box, then click Advanced Crop (or "Advanced Crop…" under the box) to choose the pages it is used on –
+  All, Current page, First page, Last page, or Pages (e.g. <b>1-6, 8-</b>), and even / odd pages only.
+  Boxes on several pages are linked (dashed border) – moving or resizing one moves them all.
+  ✕ removes the box from <b>that page only</b>; "Remove on all pages" removes the whole set.
+  Hold <b>Alt</b> while dragging to adjust one page only.<br>
+  Several files: click a file tab at the top to switch – your edits in each file are kept.<br>
+  <b>💾 Save</b> (or <b>Ctrl+S</b>) = write the file you are viewing straight back into the original file (same name, same folder);
+  <b>Save all</b> = every file with changes. On a tab, ● = not saved yet, ✓ = saved.
+  The first time, the browser asks to allow saving into the file – click <b>Allow</b> / <b>Save changes</b>.
+  A copy of the original is kept in this browser before each save (History → <b>⟲</b>).<br>
+  Everything inside a box is <b>permanently removed</b> (not just covered) when you save.
+</div>
+
+<div id="pages"></div>
+{% if source_url %}<p id="src"><a href="{{ source_url }}" target="_blank" rel="noopener">Source code</a></p>{% endif %}
+
+<script>
+const $ = s => document.querySelector(s);
+let docs = [];     // semua fail yang dimuat naik (setiap satu ada kotak sendiri)
+let state = null; // fail yang sedang dilihat: {id, name, pages:[{w,h,boxes:[{rect,label,manual}]}], done}
+
+function setStatus(t){ $('#status').textContent = t; }
+
+const MAX_FILES = 10; // had bilangan fail sekali buka
+const nItems = d => d.pages.reduce((a,p)=>a+p.boxes.length,0);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const postJSON = (url, body) => fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+// "Disimpan" = kotak sekarang sama dengan masa Save terakhir
+const sig = d => JSON.stringify(d.pages.map(p => p.boxes.map(b => b.rect)));
+const unsaved = d => d.savedSig !== sig(d);
+
+// Edge / Chrome: buka & simpan terus ke fail dalam komputer (File System Access API).
+// Pelayar lain: fail dimuat naik & hasilnya dimuat turun.
+const FS = typeof window.showOpenFilePicker === 'function';
+
+// ---- Simpanan dalam pelayar (IndexedDB): History + backup --------------------------
+const IDB = (() => {
+  let dbp = null, mem = {history: new Map(), backups: new Map()}, seq = 1;
+  const open = () => dbp || (dbp = new Promise((res, rej) => {
+    if (!window.indexedDB) return rej(new Error('no IndexedDB'));
+    const r = indexedDB.open('autocrop', 1);
+    r.onupgradeneeded = () => {
+      const db = r.result;
+      db.createObjectStore('history', {keyPath: 'hid'});
+      db.createObjectStore('backups', {keyPath: 'bid', autoIncrement: true}).createIndex('hid', 'hid');
+    };
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  }));
+  const run = async (store, mode, fn) => {
+    let db;
+    try { db = await open(); } catch (e) { return fn(null, mem[store]); }  // tiada IndexedDB -> memori
+    return new Promise((res, rej) => {
+      const t = db.transaction(store, mode), req = fn(t.objectStore(store));
+      t.oncomplete = () => res(req && 'result' in req ? req.result : undefined);
+      t.onerror = t.onabort = () => rej(t.error);
+    });
+  };
+  const key = (store, v) => store === 'history' ? v.hid : (v.bid ??= seq++);
+  return {
+    all: store => run(store, 'readonly', (s, m) => s ? s.getAll() : {result: [...m.values()]}).then(x => x.result ?? x),
+    put: (store, v) => run(store, 'readwrite', (s, m) => s ? s.put(v) : {result: m.set(key(store, v), v) && key(store, v)}).then(x => x?.result ?? x),
+    del: (store, k) => run(store, 'readwrite', (s, m) => s ? s.delete(k) : {result: m.delete(k)}),
+    clear: store => run(store, 'readwrite', (s, m) => s ? s.clear() : {result: m.clear()}),
+    keys: store => run(store, 'readonly', (s, m) => s ? s.getAllKeys() : {result: [...m.keys()]}).then(x => x.result ?? x),
+    byHid: hid => run('backups', 'readonly', (s, m) => s ? s.index('hid').getAll(hid) : {result: [...m.values()].filter(b => b.hid === hid)}).then(x => x.result ?? x),
+  };
+})();
+
+// ---- History (disimpan dalam pelayar ini sahaja) ----------------------------------
+const HIST_MAX = 500, BACKUP_MAX = 30;
+let hist = [];
+const now = () => Date.now() / 1000;
+const fmtTime = t => new Date(t * 1000).toLocaleString('en-GB', {day:'2-digit', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit'});
+async function refreshHistory(){
+  try { hist = (await IDB.all('history')).sort((a, b) => b.time - a.time); } catch (e) { hist = []; }
+  renderHistory();
+}
+// Rekod baharu di atas. Fail yang sama (handle sama) -> rekod lama dikemas kini & naik ke atas.
+async function histAdd(entry){
+  let old = null;
+  if (entry.handle) for (const e of hist) {
+    try { if (e.handle && await e.handle.isSameEntry(entry.handle)) { old = e; break; } } catch (err) {}
+  }
+  const e = old ? Object.assign(old, entry) : {hid: Math.random().toString(36).slice(2, 14), ...entry};
+  e.time = now();
+  hist = [e, ...hist.filter(x => x !== e)];
+  try {
+    await IDB.put('history', e);
+    for (const x of hist.splice(HIST_MAX)) await IDB.del('history', x.hid);
+  } catch (err) {}
+  return e;
+}
+async function histUpdate(hid, changes){
+  const e = hist.find(x => x.hid === hid);
+  if (!e) return;
+  Object.assign(e, changes);
+  try { await IDB.put('history', e); } catch (err) {}
+}
+// Salinan fail asal sebelum Save (disimpan dalam pelayar; ⟲ dalam History untuk muat turun)
+async function keepBackup(d, blob){
+  try {
+    await IDB.put('backups', {hid: d.hid, name: d.name, time: now(), blob});
+    const keys = await IDB.keys('backups');
+    for (const k of keys.slice(0, Math.max(0, keys.length - BACKUP_MAX))) await IDB.del('backups', k);
+    const e = hist.find(x => x.hid === d.hid);
+    await histUpdate(d.hid, {backups: ((e && e.backups) || 0) + 1});
+  } catch (err) { console.warn('backup not kept', err); }
+}
+function renderHistory(){
+  const h = hist, today = new Date().toDateString();
+  const nToday = h.filter(e => new Date(e.time * 1000).toDateString() === today).length;
+  const nDone = h.filter(e => e.status === 'Saved' || e.status === 'Downloaded').length;
+  $('#histSum').textContent = h.length
+    ? `Total: ${h.length} file(s) · Today: ${nToday} · Saved / downloaded: ${nDone} · Kept in this browser only`
+    : 'No files opened yet. (History is kept in this browser only.)';
+  $('#btnClearHist').disabled = !h.length;
+  $('#histBody').innerHTML = h.map((e, k) => {
+    const ok = e.status === 'Saved' || e.status === 'Downloaded';
+    const cls = ok ? 'st-ok' : e.status === 'Opened' ? 'st-open' : 'st-bad';
+    const tip = e.done ? `${e.status} ${fmtTime(e.done)}` : (e.status || '');
+    const where = e.handle ? 'Opened from your computer – Save writes into this file' : 'Uploaded – the result was downloaded';
+    const act = (e.handle
+      ? `<button class="secondary" data-act="open" data-hid="${esc(e.hid)}" title="Open this file again">Open</button>`
+        + `<button class="secondary" data-act="dl" data-hid="${esc(e.hid)}" title="Download a copy of the file as it is now">⬇</button>`
+      : `<span class="st-open" title="Only files opened in Edge / Chrome can be opened again from here">–</span>`)
+      + (e.backups ? `<button class="secondary" data-act="bk" data-hid="${esc(e.hid)}" title="Download the copy kept before the last Save">⟲</button>` : '');
+    return `<tr><td>${h.length - k}</td><td>${fmtTime(e.time)}</td><td title="${esc(where)}">${esc(e.name)}</td>`
+      + `<td>${e.pages ?? '–'}</td><td>${e.boxes ?? '–'}</td>`
+      + `<td class="${cls}" title="${esc(tip)}">${esc(ok || e.status === 'Opened' ? e.status : 'Failed')}</td><td class="act">${act}</td></tr>`;
+  }).join('');
+}
+const fileErr = (e, name) => e && e.name === 'NotFoundError'
+  ? `File not found – it was moved, renamed or deleted:\n${name}` : `${name}: ${e && e.message || e}`;
+$('#histBody').onclick = async ev => {
+  const b = ev.target.closest && ev.target.closest('button');
+  if (!b) return;
+  const e = hist.find(x => x.hid === b.dataset.hid);
+  if (!e) return;
+  if (b.dataset.act === 'bk') {
+    const list = await IDB.byHid(e.hid).catch(() => []);
+    const last = list.sort((x, y) => x.time - y.time).pop();
+    if (!last) return alert('The backup copy of this file is no longer kept (only the latest 30 are kept).');
+    const stamp = new Date(last.time * 1000).toISOString().slice(0, 16).replace('T', ' ').replace(':', '-');
+    return download(last.blob, e.name.replace(/\.pdf$/i, '') + ` (backup ${stamp}).pdf`);
+  }
+  try {
+    // izin mesti diminta terus dari klik pengguna
+    const mode = b.dataset.act === 'open' ? 'readwrite' : 'read';
+    if (await e.handle.requestPermission({mode}) !== 'granted') return alert('Permission to open the file was not given.');
+    if (b.dataset.act === 'open') return loadDocs([{name: e.name, handle: e.handle}]);
+    download(await e.handle.getFile(), e.name);
+  } catch (err) { alert(fileErr(err, e.name)); }
+};
+
+// ---- Buka fail ---------------------------------------------------------------------
+// Hantar PDF ke server untuk dikesan. detect=false: fail sudah bersih (cth. dihantar semula).
+async function upload(blob, name, detect = true){
+  const fd = new FormData(); fd.append('file', blob, name); fd.append('detect', detect ? '1' : '0');
+  const r = await fetch('/api/analyze', {method:'POST', body:fd});
+  const j = await r.json().catch(() => ({error: `server error ${r.status}`}));
+  if (r.status === 401) throw new Error('Signed out – please reload the page and sign in again.');
+  if (!r.ok) throw new Error(j.error || `server error ${r.status}`);
+  return j;
+}
+
+// Server (Render) mungkin dimulakan semula / tidur -> fail dalam memorinya hilang.
+// Hantar semula salinan fail yang dipegang pelayar (tanpa kesan semula; kotak kekal).
+function recoverDoc(d){
+  return d._rec || (d._rec = upload(d.src, d.name, false)
+    .then(j => { d.id = j.id; })
+    .catch(e => { throw new Error(e.name === 'NotReadableError'
+      ? 'the file was changed on your computer – please open it again' : e.message); })
+    .finally(() => { d._rec = null; }));
+}
+
+// jobs: [{name, handle?, file?}]  -> setiap fail dibuka dalam tab sendiri
+async function loadDocs(jobs){
+  const failed = [], opened = [];
+  for (let i = 0; i < jobs.length; i++) {
+    const job = jobs[i];
+    setStatus(jobs.length > 1 ? `Opening file ${i + 1} of ${jobs.length}: ${job.name}…` : `Opening ${job.name}…`);
+    let entry = null;
+    try {
+      const file = job.file || await job.handle.getFile();
+      entry = await histAdd({name: file.name, status: 'Opened', handle: job.handle || null});
+      const j = await upload(file, file.name);
+      Object.assign(j, {handle: job.handle || null, src: file, hid: entry.hid,
+                        lastModified: file.lastModified, size: file.size, savedSig: null}); // kotak auto belum disimpan
+      await histUpdate(entry.hid, {pages: j.pages.length, boxes: nItems(j)});
+      opened.push(j);
+    } catch (e) {
+      failed.push(fileErr(e, job.name));
+      if (entry) await histUpdate(entry.hid, {status: `Failed: ${e.message}`});
+    }
+  }
+  $('#fileInput').value = '';
+  refreshHistory();
+  if (failed.length) alert('These files could not be opened:\n\n' + failed.join('\n'));
+  if (!opened.length) return setStatus('No file could be opened.');
+  docs = opened;
+  $('#drop').classList.add('hidden'); $('#history').classList.add('hidden');
+  $('#help').classList.remove('hidden'); $('#btnAdv').classList.remove('hidden');
+  $('#btnSave').disabled = false; $('#btnReset').disabled = false;
+  $('#btnSaveAll').classList.toggle('hidden', docs.length < 2);
+  $('#tabs').classList.toggle('hidden', docs.length < 2);
+  showDoc(0);
+  if (docs.length > 1) setStatus(`${docs.length} files opened. Check each file tab, then "Save all".`);
+}
+
+function tooMany(n){
+  if (n <= MAX_FILES) return false;
+  $('#fileInput').value = '';
+  alert(`Maximum ${MAX_FILES} files at a time.\nYou selected ${n} files – please select ${MAX_FILES} files or fewer.`);
+  return true;
+}
+
+// Fail tanpa lokasi (pelayar lain / pemilih fail biasa) -> hasil dimuat turun
+async function handleFiles(files){
+  files = [...files].filter(f => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf'));
+  if (!files.length) return alert('Please select a PDF file.');
+  if (tooMany(files.length)) return;
+  return loadDocs(files.map(f => ({name: f.name, file: f})));
+}
+
+// Fail dari dialog Open / diseret masuk di Edge & Chrome -> Save terus ke fail asal
+async function openHandles(hs){
+  hs = hs.filter(h => h && h.kind === 'file');
+  const pdfs = hs.filter(h => h.name.toLowerCase().endsWith('.pdf'));
+  if (!pdfs.length) return hs.length && alert('Please select a PDF file.');
+  if (tooMany(pdfs.length)) return;
+  return loadDocs(pdfs.map(h => ({name: h.name, handle: h})));
+}
+
+async function pickFiles(){
+  if (!FS) return $('#fileInput').click();   // pelayar tanpa File System Access API
+  let hs;
+  try {
+    hs = await window.showOpenFilePicker({multiple: true, id: 'autocrop-open',
+      types: [{description: 'PDF files', accept: {'application/pdf': ['.pdf']}}]});
+  } catch (e) {
+    if (e.name === 'AbortError') return;     // pengguna tekan Cancel
+    return $('#fileInput').click();
+  }
+  return openHandles(hs);
+}
+
+function renderTabs(){
+  $('#btnSaveAll').textContent = `💾 Save all (${docs.filter(unsaved).length})`;
+  if (state) {
+    $('#btnSave').textContent = state.handle ? '💾 Save' : '⬇ Download PDF';
+    $('#btnSave').title = state.handle ? `Save into ${state.name} on your computer (Ctrl+S)`
+      : 'This browser cannot write into the file, so the result will be downloaded (Ctrl+S). Use Edge or Chrome to save in place.';
+  }
+  const nav = $('#tabs'); nav.innerHTML = '';
+  docs.forEach((d, k) => {
+    const t = document.createElement('button');
+    t.className = d === state ? 'active' : '';
+    t.title = d.name + (d.handle ? '' : ' (will be downloaded)') + (unsaved(d) ? '\nNot saved yet' : '\nSaved');
+    t.innerHTML = `${unsaved(d) ? '● ' : '✓ '}${k + 1}. ${esc(d.name)} <span class="cnt">(${d.pages.length} pg, ${nItems(d)} boxes)</span>`;
+    t.onclick = () => showDoc(k);
+    nav.appendChild(t);
+  });
+}
+
+function showDoc(k){
+  state = docs[k];
+  sel = null; $('#btnAdv').disabled = true;
+  renderTabs();
+  setStatus(`${state.name}: ${state.pages.length} pages, ${nItems(state)} items to remove.`);
+  render();
+  window.scrollTo(0, 0);
+}
+
+// Kotak kecil "Allow" - izin menulis fail mesti datang terus dari klik pengguna
+function askGesture(text, fn){
+  return new Promise((res, rej) => {
+    $('#permText').textContent = text;
+    $('#permDlg').classList.remove('hidden');
+    const done = () => $('#permDlg').classList.add('hidden');
+    $('#permOk').onclick = () => { done(); fn().then(res, rej); };
+    $('#permCancel').onclick = () => { done(); rej(new Error('Saving was cancelled.')); };
+  });
+}
+async function ensureWrite(d){
+  const o = {mode: 'readwrite'};
+  if (await d.handle.queryPermission(o) === 'granted') return;
+  let p;
+  try { p = await d.handle.requestPermission(o); }
+  catch (e) { p = await askGesture(`Allow saving into "${d.name}" on your computer?`, () => d.handle.requestPermission(o)); }
+  if (p !== 'granted') throw new Error('Permission to save into the file was not given.');
+}
+
+// Hantar kotak ke server -> PDF hasil. Server lupa fail (mula semula) -> hantar semula & cuba lagi.
+async function cleanFetch(d, boxes){
+  for (let tries = 0; ; tries++) {
+    const r = await postJSON(`/api/clean/${d.id}`, {boxes});
+    if (r.ok) return r;
+    if (r.status === 401) throw new Error('Signed out – please reload the page and sign in again.');
+    if (r.status !== 404 || tries) throw new Error(`processing error (${r.status})`);
+    await recoverDoc(d);
+  }
+}
+
+// Save satu fail. Dibuka dari komputer (Edge/Chrome) -> tulis terus ke fail asal; lain -> muat turun.
+// Pulangkan senarai amaran.
+async function cleanDoc(d){
+  const boxes = d.pages.map(p => p.boxes.map(b => b.rect));
+  let before = null;
+  if (d.handle) {
+    await ensureWrite(d);                       // mesti awal - dekat dengan klik Save
+    let cur;
+    try { cur = await d.handle.getFile(); } catch (e) { throw new Error(fileErr(e, d.name)); }
+    if (cur.lastModified !== d.lastModified || cur.size !== d.size)
+      throw new Error('The file was changed by another program after you opened it. Nothing was saved – open it again.');
+    before = new Blob([await cur.arrayBuffer()], {type: 'application/pdf'});
+  }
+  const r = await cleanFetch(d, boxes);
+  const warnings = JSON.parse(r.headers.get('X-Warnings') || '[]');
+  const newId = r.headers.get('X-Doc-Id');
+  const out = await r.blob();
+  const nBoxes = boxes.reduce((a, b) => a + b.length, 0);
+  if (d.handle) {
+    await keepBackup(d, before);                // salinan asal dalam pelayar (⟲ dalam History)
+    try {
+      const w = await d.handle.createWritable();  // tulis ke fail sementara, ganti sekali gus semasa close()
+      await w.write(out); await w.close();
+    } catch (e) {
+      throw new Error(e.name === 'NotAllowedError' ? 'Permission to save into the file was not given.'
+        : `Cannot save – the file may be open in another program (e.g. Nitro / Adobe). Close it there and press Save again.\n(${e.message})`);
+    }
+    const f = await d.handle.getFile();
+    d.lastModified = f.lastModified; d.size = f.size;
+    await histUpdate(d.hid, {status: 'Saved', boxes: nBoxes, done: now()});
+  } else {
+    download(out, d.name);
+    await histUpdate(d.hid, {status: 'Downloaded', boxes: nBoxes, done: now()});
+  }
+  // Macam Nitro: selepas Save, app tunjuk fail yang sudah disimpan (tanpa kotak)
+  d.src = new File([out], d.name, {type: 'application/pdf'});
+  if (newId) d.id = newId;
+  d.pages.forEach(p => { p.boxes = []; });
+  d.savedSig = sig(d);
+  if (d === state) { sel = null; $('#btnAdv').disabled = true; render(); }
+  return warnings;
+}
+
+function render(){
+  const wrap = $('#pages'); wrap.innerHTML = '';
+  const maxW = Math.min(900, window.innerWidth - 120);
+  state.pages.forEach((p, i) => {
+    const scale = maxW / p.w;
+    const el = document.createElement('div');
+    el.className = 'page'; el.style.width = p.w*scale+'px'; el.style.height = p.h*scale+'px';
+    el.innerHTML = `<span class="num">${i+1}</span><img loading="lazy" src="/api/page/${state.id}/${i}.png">`;
+    el._scale = scale; el._i = i;
+    const img = el.querySelector('img'), d = state;
+    if (img) img.onerror = () => {               // server mula semula -> hantar semula fail, muat semula gambar
+      if (img._retried) return; img._retried = true;
+      recoverDoc(d).then(() => { if (d === state) img.src = `/api/page/${d.id}/${i}.png`; })
+                   .catch(e => setStatus(`${d.name}: ${e.message}`));
+    };
+    wrap.appendChild(el);
+    drawBoxes(el);
+    el.addEventListener('mousedown', e => startDraw(e, el));
+  });
+}
+
+// ---- Linked boxes --------------------------------------------------------------
+// Boxes with the same `group` id are the same selection repeated on several pages.
+let nextGroup = 1;
+const pageEl = i => document.querySelectorAll('.page')[i];
+
+function groupMembers(g){ // [{i, b}] for every box in group g
+  const out = [];
+  state.pages.forEach((p, i) => p.boxes.forEach(b => { if (b.group === g) out.push({i, b}); }));
+  return out;
+}
+
+function redrawPages(indices){ [...new Set(indices)].forEach(i => { const el = pageEl(i); if (el) drawBoxes(el); }); }
+
+function fits(p, r){ return r[0] >= -1 && r[1] >= -1 && r[2] <= p.w + 1 && r[3] <= p.h + 1; }
+
+// ---- Advanced Crop (macam Nitro): pilih muka surat untuk satu kotak ---------------
+let sel = null;                                  // kotak dipilih: {b, i}
+let advLast = {mode:'current', text:'', parity:'both'}; // pilihan terakhir pengguna
+
+function selectBox(b, i){
+  const old = sel;
+  sel = b ? {b, i} : null;
+  $('#btnAdv').disabled = !sel;
+  redrawPages([old && old.i, i].filter(x => x != null));
+}
+
+// "1-6, 8, 10-" -> [1..6, 8, 10..n] (nombor muka 1-based). Ralat -> throw Error.
+function parsePages(text, n){
+  const parts = String(text).replace(/\s*[-–]\s*/g, '-').split(/[\s,;]+/).filter(Boolean);
+  if (!parts.length) throw new Error('Type the pages, e.g. 1-6, 8-');
+  const out = new Set();
+  for (const t of parts) {
+    let a, b, m;
+    if ((m = t.match(/^(\d+)$/))) a = b = +m[1];
+    else if ((m = t.match(/^(\d*)-(\d*)$/)) && (m[1] || m[2])) { a = m[1] ? +m[1] : 1; b = m[2] ? +m[2] : n; }
+    else throw new Error(`"${t}" is not a page or range – use e.g. 1-6, 8, 10-`);
+    if (a < 1 || b > n || a > b) throw new Error(`"${t}": this file has pages 1 to ${n} only`);
+    for (let k = a; k <= b; k++) out.add(k);
+  }
+  return [...out].sort((x, y) => x - y);
+}
+
+// [1,2,3,5,7,8] -> "1–3, 5, 7–8"
+function formatPages(nums){
+  const out = [];
+  for (let k = 0; k < nums.length; k++) {
+    let j = k; while (j + 1 < nums.length && nums[j + 1] === nums[j] + 1) j++;
+    out.push(j > k ? `${nums[k]}–${nums[j]}` : `${nums[k]}`); k = j;
+  }
+  return out.join(', ');
+}
+
+// Pilihan dialog -> senarai indeks muka (0-based)
+function targetPages(o, cur, n){
+  let nums = o.mode === 'all' ? Array.from({length:n}, (_, k) => k + 1)
+           : o.mode === 'current' ? [cur + 1]
+           : o.mode === 'first' ? [1]
+           : o.mode === 'last' ? [n]
+           : parsePages(o.text, n);
+  if (o.parity === 'odd') nums = nums.filter(k => k % 2 === 1);
+  if (o.parity === 'even') nums = nums.filter(k => k % 2 === 0);
+  if (!nums.length) throw new Error('No pages left – check the range and the even / odd choice.');
+  return nums.map(k => k - 1);
+}
+
+// Letak kotak b (dari muka `from`) pada TEPAT muka `idxs` sahaja: tambah yang belum ada,
+// buang dari muka yang tidak dipilih. Pulangkan {count, skipped}.
+function applyAdvanced(b, from, idxs){
+  const want = new Set(idxs);
+  const members = b.group ? groupMembers(b.group) : [{i: from, b}];
+  const g = b.group || nextGroup++;
+  const rect = [...b.rect];
+  const touched = new Set(members.map(m => m.i));
+  members.forEach(m => {
+    if (!want.has(m.i)) { const bx = state.pages[m.i].boxes; bx.splice(bx.indexOf(m.b), 1); }
+    else { m.b.group = g; m.b.rect = [...rect]; }
+  });
+  const have = new Set(members.filter(m => want.has(m.i)).map(m => m.i));
+  const skipped = [];
+  want.forEach(i => {
+    if (have.has(i)) return;
+    const p = state.pages[i];
+    if (!fits(p, rect)) { skipped.push(i + 1); return; }              // muka lebih kecil
+    const same = p.boxes.find(o => o.rect.every((v, j) => Math.abs(v - rect[j]) < 0.5));
+    if (same) { if (!same.group) { same.group = g; touched.add(i); } return; } // sudah ada -> sertai set
+    p.boxes.push({rect:[...rect], label:b.label, manual:b.manual, group:g});
+    touched.add(i);
+  });
+  const now = groupMembers(g);
+  if (now.length === 1) delete now[0].b.group;                        // satu muka sahaja -> tidak berpaut
+  // kekalkan pilihan pada kotak yang masih wujud
+  const keep = now.find(m => m.i === from) || now[0];
+  sel = keep ? {b: keep.b, i: keep.i} : null;
+  $('#btnAdv').disabled = !sel;
+  redrawPages([...touched]);
+  return {count: now.length, pages: now.map(m => m.i + 1), skipped};
+}
+
+let advBox = null; // {b, i} semasa dialog dibuka
+function advRead(){
+  const r = document.querySelector('input[name=advMode]:checked');
+  return {mode: r ? r.value : 'current', text: $('#advPages').value, parity: $('#advParity').value};
+}
+function advPreview(){
+  const n = state.pages.length, o = advRead();
+  try {
+    const idx = targetPages(o, advBox.i, n);
+    $('#advPreview').textContent = `The box will be on ${idx.length} page${idx.length > 1 ? 's' : ''}: ${formatPages(idx.map(k => k + 1))}`;
+    $('#advPreview').classList.remove('bad'); $('#advPages').classList.remove('bad'); $('#advOk').disabled = false;
+  } catch (e) {
+    $('#advPreview').textContent = e.message;
+    $('#advPreview').classList.add('bad'); $('#advPages').classList.toggle('bad', o.mode === 'pages'); $('#advOk').disabled = true;
+  }
+}
+function openAdv(b, i){
+  if (!b) return;
+  advBox = {b, i};
+  const n = state.pages.length;
+  const on = b.group ? groupMembers(b.group).map(m => m.i + 1) : [i + 1];
+  // kotak sudah pada beberapa muka -> tunjuk muka sekarang supaya mudah keluarkan satu
+  const o = on.length > 1 ? {mode:'pages', text: formatPages(on).replace(/–/g, '-'), parity:'both'} : advLast;
+  document.querySelectorAll('input[name=advMode]').forEach(r => { r.checked = r.value === o.mode; });
+  $('#advPages').value = o.text || '';
+  $('#advParity').value = o.parity;
+  $('#advOf').textContent = `of ${n}`;
+  $('#advCurLbl').textContent = `Current page (${i + 1})`;
+  $('#advSub').textContent = `"${b.label}" box – now on ${on.length} page${on.length > 1 ? 's' : ''}: ${formatPages(on)}`;
+  $('#advDlg').classList.remove('hidden');
+  advPreview();
+}
+function closeAdv(){ $('#advDlg').classList.add('hidden'); advBox = null; }
+function okAdv(){
+  const o = advRead();
+  let idx;
+  try { idx = targetPages(o, advBox.i, state.pages.length); } catch (e) { return advPreview(); }
+  advLast = o;
+  const label = advBox.b.label;
+  const r = applyAdvanced(advBox.b, advBox.i, idx);
+  closeAdv();
+  setStatus(`"${label}" box is now on ${r.count} page${r.count === 1 ? '' : 's'}: ${formatPages(r.pages)}.`
+    + (r.skipped.length ? ` Not placed on page(s) ${formatPages(r.skipped)} – the box does not fit there.` : ''));
+}
+$('#btnAdv').onclick = () => sel && openAdv(sel.b, sel.i);
+$('#advCancel').onclick = closeAdv;
+$('#advOk').onclick = okAdv;
+$('#advParity').onchange = advPreview;
+document.querySelectorAll('input[name=advMode]').forEach(r => { r.onchange = advPreview; });
+$('#advPages').oninput = () => { document.querySelectorAll('input[name=advMode]').forEach(r => { r.checked = r.value === 'pages'; }); advPreview(); };
+$('#advPages').onkeydown = e => { if (e.key === 'Enter') okAdv(); };
+$('#advDlg').onmousedown = e => { if (e.target === $('#advDlg')) closeAdv(); };   // klik di luar = Cancel
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && advBox) closeAdv(); });
+
+function drawBoxes(el){
+  el.querySelectorAll('.box').forEach(b => b.remove());
+  const p = state.pages[el._i], s = el._scale;
+  p.boxes.forEach((b, k) => {
+    const [x0,y0,x1,y1] = b.rect;
+    const n = b.group ? groupMembers(b.group).length : 1;
+    const linked = n > 1;
+    const d = document.createElement('div');
+    d.className = 'box' + (b.manual ? ' manual' : '') + (linked ? ' linked' : '') + (sel && sel.b === b ? ' sel' : '');
+    Object.assign(d.style, {left:x0*s+'px', top:y0*s+'px', width:(x1-x0)*s+'px', height:(y1-y0)*s+'px'});
+    const acts = `<span class="adv">⧉ Advanced Crop…</span>`
+      + (linked ? `<span class="rmall">Remove on all ${n} pages</span>` : '');
+    d.innerHTML = `<span class="lbl">${b.label}${linked ? ` 🔗 ${n} pages` : ''}</span>`
+      + `<span class="del" title="Remove from this page only">✕</span><span class="h"></span><span class="acts">${acts}</span>`;
+    d.querySelector('.del').onmousedown = e => {
+      e.stopPropagation(); p.boxes.splice(p.boxes.indexOf(b), 1);
+      const g = b.group, rest = g ? groupMembers(g) : [];
+      if (rest.length === 1) delete rest[0].b.group;                  // tinggal satu -> tidak berpaut
+      if (sel && sel.b === b) sel = rest[0] ? {b: rest[0].b, i: rest[0].i} : null;
+      $('#btnAdv').disabled = !sel;
+      redrawPages([el._i, ...rest.map(m => m.i)]);                    // kemas kini label "N pages"
+      setStatus(`Box removed from page ${el._i + 1} only.` + (rest.length ? ` Still on ${rest.length} other page(s).` : ''));
+    };
+    const on = (q, fn) => { const x = d.querySelector(q); if (x) x.onmousedown = e => { e.stopPropagation(); fn(); }; };
+    on('.adv', () => { selectBox(b, el._i); openAdv(b, el._i); });
+    on('.rmall', () => removeGroup(b.group));
+    d.querySelector('.h').onmousedown = e => dragBox(e, el, b, 'resize');
+    d.onmousedown = e => dragBox(e, el, b, 'move');
+    el.appendChild(d);
+  });
+  if (docs.length > 1) renderTabs(); // kemas kini bilangan kotak pada tab
+}
+
+function removeGroup(g){
+  const pages = groupMembers(g).map(m => m.i);
+  state.pages.forEach(p => { p.boxes = p.boxes.filter(b => b.group !== g); });
+  if (sel && sel.b.group === g) { sel = null; $('#btnAdv').disabled = true; }
+  redrawPages(pages);
+  setStatus(`Removed the box from all ${pages.length} pages.`);
+}
+
+function pt(e, el){ const r = el.getBoundingClientRect(); return [(e.clientX-r.left)/el._scale, (e.clientY-r.top)/el._scale]; }
+
+function startDraw(e, el){
+  if (e.button !== 0) return;
+  e.preventDefault();
+  const [sx, sy] = pt(e, el);
+  const b = {rect:[sx,sy,sx,sy], label:'Manual', manual:true};
+  state.pages[el._i].boxes.push(b);
+  const move = ev => { const [x,y] = pt(ev, el); b.rect = [Math.min(sx,x), Math.min(sy,y), Math.max(sx,x), Math.max(sy,y)]; drawBoxes(el); };
+  const up = () => {
+    removeEventListener('mousemove', move); removeEventListener('mouseup', up);
+    const [x0,y0,x1,y1] = b.rect;
+    if (x1-x0 < 3 || y1-y0 < 3) {                // klik sahaja (tiada seretan) -> nyahpilih
+      const bx = state.pages[el._i].boxes; bx.splice(bx.indexOf(b),1);
+      selectBox(null); drawBoxes(el); return;
+    }
+    selectBox(b, el._i);                          // kotak baru: muka ini sahaja, dan dipilih
+    setStatus(`Box added on page ${el._i + 1} only. To use it on other pages, click ⧉ Advanced Crop.`);
+  };
+  addEventListener('mousemove', move); addEventListener('mouseup', up);
+}
+
+function dragBox(e, el, b, mode){
+  e.stopPropagation(); e.preventDefault();
+  if (!sel || sel.b !== b) selectBox(b, el._i);
+  if (e.altKey && b.group) {                  // Alt = adjust this page only (leave the set)
+    const g = b.group; delete b.group;
+    redrawPages(groupMembers(g).map(m => m.i));
+  }
+  const [sx, sy] = pt(e, el), orig = [...b.rect];
+  // linked boxes move together
+  const members = b.group ? groupMembers(b.group) : [{i: el._i, b}];
+  const move = ev => {
+    const [x,y] = pt(ev, el), dx = x-sx, dy = y-sy;
+    const r = mode === 'move' ? [orig[0]+dx, orig[1]+dy, orig[2]+dx, orig[3]+dy]
+                              : [orig[0], orig[1], Math.max(orig[0]+3, orig[2]+dx), Math.max(orig[1]+3, orig[3]+dy)];
+    members.forEach(m => { m.b.rect = [...r]; });
+    redrawPages(members.map(m => m.i));
+  };
+  const up = () => { removeEventListener('mousemove', move); removeEventListener('mouseup', up); };
+  addEventListener('mousemove', move); addEventListener('mouseup', up);
+}
+
+function download(blob, name){
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
+
+const WARN_MSG = 'WARNING: some judgment text was also removed (usually a manual box touching the text):\n\n';
+$('#btnSave').onclick = async () => {
+  if (!state) return;
+  const d = state;
+  setStatus(`${d.handle ? 'Saving' : 'Processing'} ${d.name}…`);
+  let warnings;
+  try { warnings = await cleanDoc(d); }
+  catch (e) { setStatus(`${d.name}: NOT saved.`); return alert(`${d.name} was NOT saved:\n\n${e.message}`); }
+  renderTabs(); refreshHistory();
+  const done = d.handle ? `Saved into ${d.name}` : `${d.name} downloaded`;
+  if (warnings.length) { setStatus(`${done} – but there are WARNINGS, please check.`); alert(WARN_MSG + warnings.join('\n')); }
+  else setStatus(`${done}. No judgment text was removed.`);
+};
+$('#btnSaveAll').onclick = async () => {
+  const todo = docs.filter(unsaved), report = [], failed = [];
+  if (!todo.length) return setStatus('All files are already saved.');
+  for (let k = 0; k < todo.length; k++) {
+    const d = todo[k];
+    setStatus(`Saving file ${k + 1} of ${todo.length}: ${d.name}…`);
+    try {
+      (await cleanDoc(d)).forEach(w => report.push(`${d.name}: ${w}`));
+      renderTabs();
+      if (!d.handle) await new Promise(res => setTimeout(res, 400)); // jarak antara download
+    } catch (e) { failed.push(`${d.name}: ${e.message}`); }
+  }
+  refreshHistory();
+  setStatus(`Done: ${todo.length - failed.length} of ${todo.length} file(s) saved.` + (report.length ? ' There are WARNINGS – please check.' : ''));
+  if (failed.length) alert('These files were NOT saved:\n\n' + failed.join('\n\n'));
+  if (report.length) alert(WARN_MSG + report.join('\n'));
+};
+$('#btnReset').onclick = () => {
+  const open = docs.filter(unsaved);
+  if (open.length && !confirm(`${open.length} file(s) have changes that are not saved:\n${open.map(d => d.name).join('\n')}\n\nClose without saving?`)) return;
+  docs = []; state = null; $('#pages').innerHTML=''; $('#tabs').innerHTML='';
+  $('#drop').classList.remove('hidden'); $('#history').classList.remove('hidden');
+  $('#help').classList.add('hidden'); $('#btnAdv').classList.add('hidden'); closeAdv(); sel = null; $('#btnAdv').disabled = true;
+  $('#tabs').classList.add('hidden'); $('#btnSaveAll').classList.add('hidden');
+  $('#btnSave').disabled = true; $('#btnReset').disabled = true; $('#fileInput').value=''; setStatus('');
+  refreshHistory();
+};
+$('#btnClearHist').onclick = async () => {
+  if (!confirm('Clear the whole history list and the backup copies kept in this browser?\n(Your PDF files are not affected.)')) return;
+  try { await IDB.clear('history'); await IDB.clear('backups'); } catch (e) {}
+  refreshHistory();
+};
+// Ctrl+S = Save (macam Nitro)
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && (e.key === 's' || e.key === 'S')) {
+    e.preventDefault();
+    if (state && !$('#btnSave').disabled) $('#btnSave').onclick();
+  }
+});
+// Amaran jika tutup tab pelayar sebelum Save
+window.addEventListener('beforeunload', e => { if (docs.some(unsaved)) { e.preventDefault(); e.returnValue = ''; } });
+refreshHistory();
+$('#fileInput').onchange = e => handleFiles(e.target.files);
+const drop = $('#drop');
+['dragenter','dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave','drop'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => {
+  const items = [...(e.dataTransfer.items || [])].filter(it => it.kind === 'file');
+  // Edge / Chrome: fail yang diseret juga boleh disimpan terus (handle mesti diminta segera)
+  if (FS && items.length && typeof items[0].getAsFileSystemHandle === 'function') {
+    const files = [...e.dataTransfer.files];
+    return Promise.all(items.map(it => it.getAsFileSystemHandle()))
+      .then(hs => openHandles(hs))
+      .catch(() => handleFiles(files));
+  }
+  handleFiles(e.dataTransfer.files);
+});
+</script>
+<div id="buddy" class="off"><div class="say"><span class="when idle">Check kotak dulu ya.</span><span class="when working">RAAAWWRR!!</span><span class="when done">Hik! Dah bersih.</span><span class="when warn">Eh, check amaran tu!</span></div><svg role="img" aria-label="Cute baby dragon flapping and breathing fire" width="380" height="420" viewBox="0 0 380 420" class="dragon">
+        <path d="M275 190C340 90 380 130 372 220q-30-30-45 5q-22-25-52 10z" fill="#FF2BD6" style="transform-origin:275px 210px;animation:wing .5s ease-in-out infinite"/>
+        <path d="M270 330q80 40 100-30l-30 5q-15 30-60 0z" fill="#2FD6A0"/>
+        <ellipse cx="220" cy="300" rx="85" ry="80" fill="#3CF0B4"/><ellipse cx="200" cy="320" rx="52" ry="56" fill="#FFF3A6"/><path d="M165 300h70M160 325h78M170 350h60" stroke="#F2D75C" stroke-width="5" stroke-linecap="round"/>
+        <path d="M150 90l-10-60 45 45zM255 80l35-50 0 65z" fill="#FFD23F"/>
+        <ellipse cx="205" cy="165" rx="108" ry="98" fill="#3CF0B4"/><ellipse cx="148" cy="205" rx="70" ry="48" fill="#6BFFD0"/>
+        <circle cx="165" cy="145" r="26" fill="#07041A"/><circle cx="250" cy="145" r="26" fill="#07041A"/><circle cx="156" cy="135" r="10" fill="#fff"/><circle cx="241" cy="135" r="10" fill="#fff"/>
+        <ellipse cx="270" cy="195" rx="18" ry="11" fill="#FF8FB5"/><circle cx="112" cy="190" r="6" fill="#07041A"/><circle cx="140" cy="185" r="6" fill="#07041A"/><path d="M115 220q30 22 60 0" fill="none" stroke="#07041A" stroke-width="6" stroke-linecap="round"/>
+        <ellipse cx="150" cy="300" rx="24" ry="18" fill="#2FD6A0"/><ellipse cx="170" cy="378" rx="34" ry="18" fill="#2FD6A0"/><ellipse cx="260" cy="378" rx="34" ry="18" fill="#2FD6A0"/>
+        <g class="fire"><g style="transform-origin:90px 220px;animation:fire .18s infinite"><path d="M95 222C20 150-60 190-150 170c40 40 10 50-30 70c60-5 60 30 30 60C-70 260 20 290 95 222z" fill="#FF6A1E"/><path d="M95 222C40 185-10 205-80 205c30 20 10 30-10 45c55-10 105 20 185-28z" fill="#FFD23F"/></g></g>
+      </svg></div>
+
+<script>
+// ===== Animasi sahaja - membalut fungsi asal, logik asal tidak diubah =====
+const SPARK_COLORS = ["#FFD479", "#8FD8FF", "#6FD8B4", "#FF9E7A"];
+let sceneTimer = null, progTimer = null, analysed = 0;
+function setScene(s){ clearTimeout(sceneTimer); document.body.dataset.scene = s; }
+function burst(){
+  const b = document.createElement('div'); b.id = 'burst';
+  for (let i = 0; i < 40; i++) b.insertAdjacentHTML('beforeend',
+    `<span style="transform:rotate(${i*9}deg)"><i style="width:${14+(i%3)*14}px;background:${SPARK_COLORS[i%SPARK_COLORS.length]};animation-delay:${(i%4)*0.07}s"></i></span>`);
+  document.body.appendChild(b); setTimeout(() => b.remove(), 1800);
+}
+function showProgress(pct){ $('#pct').textContent = Math.floor(pct) + '%'; $('#bar').style.width = pct + '%'; }
+
+const realFetch = window.fetch.bind(window);
+window.fetch = async (...a) => {
+  try { return await realFetch(...a); }
+  finally { if (/^\/api\/(analyze|open)$/.test(String(a[0]))) analysed++; }
+};
+
+const realLoadDocs = loadDocs;
+loadDocs = async function(jobs){
+  const n = jobs.length;
+  analysed = 0; let pct = 0; showProgress(0); setScene('working');
+  clearInterval(progTimer);
+  progTimer = setInterval(() => {                         // ikut bilangan fail yang siap
+    const floor = analysed / n * 100, cap = Math.min(99, (analysed + 0.9) / n * 100);
+    pct = Math.max(floor, pct + (cap - pct) * 0.05); showProgress(pct);
+  }, 100);
+  try { await realLoadDocs(jobs); }
+  finally { clearInterval(progTimer); setScene('idle'); $('#buddy').classList.toggle('off', !docs.length); }
+};
+
+const realCleanDoc = cleanDoc;
+cleanDoc = async function(d){
+  setScene('working');
+  try {
+    const warnings = await realCleanDoc(d);
+    if (warnings.length) setScene('warn');
+    else { setScene('done'); burst(); }
+    sceneTimer = setTimeout(() => setScene('idle'), 4000);
+    return warnings;
+  } catch (e) { setScene('idle'); throw e; }
+};
+
+$('#btnReset').addEventListener('click', () => { if (!docs.length) { setScene('idle'); $('#buddy').classList.add('off'); } });
+// Klik di mana-mana dalam kotak -> dialog Open (lokasi fail diketahui -> Save terus ke fail asal)
+$('.zone').addEventListener('click', e => { if (e.target !== $('#fileInput')) pickFiles(); });
+</script>
+</body>
+</html>

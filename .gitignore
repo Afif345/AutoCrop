@@ -1,0 +1,15 @@
+# Fail PDF kes mahkamah TIDAK dimasukkan ke GitHub
+*.pdf
+MELRU/
+MLRAU/
+MLRHU/
+MLRSU/
+SLRAU/
+SLRHU/
+output/
+backup/
+data/
+__pycache__/
+*.pyc
+.claude/
+*.autocrop-tmp

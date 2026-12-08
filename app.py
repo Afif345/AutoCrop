@@ -1,0 +1,180 @@
+"""Aplikasi web.
+
+Komputer sendiri:  python app.py   ->  buka http://127.0.0.1:5000
+Render (cloud):    gunicorn app:app (lihat render.yaml)
+
+Server hanya MEMPROSES PDF. Buka & Save dibuat oleh pelayar (Edge / Chrome) melalui
+File System Access API: fail dibuka dari komputer pengguna dan Save menulis terus ke fail
+asal (macam Nitro). History & backup disimpan dalam pelayar setiap pengguna, bukan di server.
+
+Pembolehubah persekitaran (pilihan):
+  APP_PASSWORD  - jika ditetapkan, pengguna perlu masukkan kata laluan ini dahulu
+  SECRET_KEY    - kunci sesi log masuk (Render menjananya sendiri)
+  SOURCE_URL    - pautan kod sumber yang ditunjuk di bawah halaman
+"""
+import hmac
+import io
+import json
+import os
+import threading
+import time
+import uuid
+from pathlib import Path
+
+import pymupdf as fitz
+from flask import (Flask, abort, jsonify, redirect, render_template, request, send_file,
+                   session, url_for)
+
+import cropper
+
+app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 100 * 1024 * 1024  # 100 MB setiap fail
+app.config["TEMPLATES_AUTO_RELOAD"] = True
+app.secret_key = os.environ.get("SECRET_KEY") or os.urandom(32)
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
+app.config["SESSION_COOKIE_SECURE"] = bool(os.environ.get("RENDER"))  # https di Render
+app.config["PERMANENT_SESSION_LIFETIME"] = 30 * 24 * 3600
+
+PASSWORD = os.environ.get("APP_PASSWORD", "")
+SOURCE_URL = os.environ.get("SOURCE_URL", "")
+
+DOCS = {}           # id -> {"name", "bytes", "t"}   (dalam memori sahaja, sementara)
+MAX_DOCS = 30       # fail lama dibuang dari memori bila lebih
+DOC_TTL = 3 * 3600  # fail yang tidak disentuh 3 jam dibuang dari memori
+_lock = threading.Lock()
+
+
+def _is_pdf(data):
+    return data[:5] == b"%PDF-"
+
+
+def _out_name(name):
+    """Nama fail hasil = nama asal fail yang dimasukkan."""
+    return Path(name or "document.pdf").name
+
+
+# ---- Kata laluan (pilihan) ---------------------------------------------------------
+@app.before_request
+def _need_login():
+    if not PASSWORD or request.endpoint in ("login", "static", "health"):
+        return None
+    if session.get("ok"):
+        return None
+    if request.path.startswith("/api/"):
+        return jsonify(error="Please sign in again (reload the page)."), 401
+    return redirect(url_for("login"))
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if not PASSWORD:
+        return redirect(url_for("index"))
+    bad = False
+    if request.method == "POST":
+        if hmac.compare_digest(request.form.get("password", "").encode(), PASSWORD.encode()):
+            session.permanent = True
+            session["ok"] = True
+            return redirect(url_for("index"))
+        bad = True
+        time.sleep(1)  # perlahankan cubaan meneka
+    return render_template("login.html", bad=bad), (401 if bad else 200)
+
+
+@app.get("/healthz")
+def health():
+    return "ok"
+
+
+# ---- Dokumen (sementara dalam memori) ---------------------------------------------
+def _cleanup():
+    now = time.time()
+    for k in [k for k, d in DOCS.items() if now - d["t"] > DOC_TTL]:
+        DOCS.pop(k, None)
+    while len(DOCS) >= MAX_DOCS:
+        DOCS.pop(min(DOCS, key=lambda k: DOCS[k]["t"]))
+
+
+def _register(name, data):
+    with _lock:
+        _cleanup()
+        doc_id = uuid.uuid4().hex
+        DOCS[doc_id] = {"name": name, "bytes": data, "t": time.time()}
+    return doc_id
+
+
+def _get(doc_id):
+    d = DOCS.get(doc_id)
+    if d:
+        d["t"] = time.time()
+    return d
+
+
+@app.get("/")
+def index():
+    resp = app.make_response(render_template("index.html", source_url=SOURCE_URL,
+                                             signed_in=bool(PASSWORD)))
+    resp.headers["Cache-Control"] = "no-store"  # sentiasa muat versi terbaru halaman
+    return resp
+
+
+@app.post("/api/analyze")
+def analyze():
+    """Terima PDF dari pelayar -> kesan kotak. detect=0: fail sudah bersih (selepas Save)."""
+    f = request.files.get("file")
+    if not f:
+        abort(400, "No file")
+    data = f.read()
+    if not _is_pdf(data):
+        return jsonify(error="This file is not a PDF."), 400
+    try:
+        doc = fitz.open(stream=data, filetype="pdf")
+    except Exception:
+        return jsonify(error="This PDF is damaged or cannot be read."), 400
+    if doc.needs_pass:
+        return jsonify(error="This PDF is password-protected."), 400
+    detect = request.form.get("detect", "1") != "0"
+    detected = cropper.detect_document(doc) if detect else [[] for _ in doc]
+    pages = [{"w": p.rect.width, "h": p.rect.height, "boxes": d} for p, d in zip(doc, detected)]
+    doc.close()
+    doc_id = _register(f.filename, data)
+    return jsonify(id=doc_id, name=f.filename, pages=pages)
+
+
+@app.get("/api/page/<doc_id>/<int:n>.png")
+def page_png(doc_id, n):
+    d = _get(doc_id) or abort(404)
+    doc = fitz.open(stream=d["bytes"], filetype="pdf")
+    if not 0 <= n < len(doc):
+        abort(404)
+    png = doc[n].get_pixmap(dpi=110).tobytes("png")
+    doc.close()
+    return send_file(io.BytesIO(png), mimetype="image/png", max_age=3600)
+
+
+@app.post("/api/clean/<doc_id>")
+def clean(doc_id):
+    """Proses kotak -> pulangkan PDF hasil. Pelayar menulisnya terus ke fail asal (Save)
+    atau memuat turunnya. Hasil juga didaftar sebagai dokumen baharu (X-Doc-Id) supaya
+    halaman boleh tunjuk fail yang sudah disimpan."""
+    d = _get(doc_id)
+    if not d:
+        return jsonify(error="gone"), 404
+    boxes = request.get_json()["boxes"]  # list (ikut muka) of list [x0,y0,x1,y1]
+    out, warnings = cropper.clean_bytes(d["bytes"], boxes, return_warnings=True)
+    new_id = _register(d["name"], out)
+    resp = send_file(io.BytesIO(out), mimetype="application/pdf",
+                     as_attachment=True, download_name=_out_name(d["name"]))
+    resp.headers["X-Warnings"] = json.dumps(warnings)  # ascii-escaped
+    resp.headers["X-Doc-Id"] = new_id
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+@app.errorhandler(413)
+def too_big(_e):
+    return jsonify(error="This file is too big (maximum 100 MB)."), 413
+
+
+if __name__ == "__main__":
+    # use_reloader: ubah kod -> server mula semula sendiri dengan kod baharu
+    app.run(host="127.0.0.1", port=int(os.environ.get("PORT", 5000)), debug=False, use_reloader=True)

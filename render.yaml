@@ -1,0 +1,22 @@
+# Render Blueprint: Render -> New -> Blueprint -> pilih repo GitHub ini.
+# Setiap kali kod di-push ke GitHub (branch main), Render deploy versi baharu sendiri.
+services:
+  - type: web
+    name: autocrop
+    runtime: python
+    plan: free
+    region: singapore
+    buildCommand: pip install -r requirements.txt
+    # 1 worker sahaja: fail yang dibuka disimpan dalam memori proses itu
+    startCommand: gunicorn app:app --workers 1 --threads 4 --timeout 300 --bind 0.0.0.0:$PORT
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.1
+      - key: SECRET_KEY
+        generateValue: true
+      - key: APP_PASSWORD       # kata laluan untuk masuk - isi dalam Render semasa setup
+        sync: false
+      - key: SOURCE_URL         # pautan repo GitHub (ditunjuk di bawah halaman)
+        sync: false
