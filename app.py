@@ -40,8 +40,12 @@ SOURCE_URL = os.environ.get("SOURCE_URL", "")
 
 DOCS = {}           # id -> {"name", "bytes", "t"}   (dalam memori sahaja, sementara)
 MAX_DOCS = 30       # fail lama dibuang dari memori bila lebih
+MAX_BYTES = int(os.environ.get("MAX_DOC_MB", "120")) * 1024 * 1024  # jumlah saiz fail dalam memori
 DOC_TTL = 3 * 3600  # fail yang tidak disentuh 3 jam dibuang dari memori
 _lock = threading.Lock()
+# Server kecil (Render percuma: 0.1 CPU, 512 MB): satu kerja berat (kesan / bersih) pada satu
+# masa supaya memori tidak melimpah. Gambar halaman (ringan) tetap boleh dihantar serentak.
+_heavy = threading.BoundedSemaphore(int(os.environ.get("HEAVY_JOBS", "1")))
 
 
 def _is_pdf(data):
@@ -86,17 +90,20 @@ def health():
 
 
 # ---- Dokumen (sementara dalam memori) ---------------------------------------------
-def _cleanup():
+def _cleanup(incoming=0):
+    """Buang fail lama dari memori: tamat masa, terlalu banyak, atau jumlah saiz terlalu besar.
+    Pelayar menghantar semula fail itu sendiri jika ia masih diperlukan."""
     now = time.time()
     for k in [k for k, d in DOCS.items() if now - d["t"] > DOC_TTL]:
         DOCS.pop(k, None)
-    while len(DOCS) >= MAX_DOCS:
+    while DOCS and (len(DOCS) >= MAX_DOCS
+                    or sum(len(d["bytes"]) for d in DOCS.values()) + incoming > MAX_BYTES):
         DOCS.pop(min(DOCS, key=lambda k: DOCS[k]["t"]))
 
 
 def _register(name, data):
     with _lock:
-        _cleanup()
+        _cleanup(len(data))
         doc_id = uuid.uuid4().hex
         DOCS[doc_id] = {"name": name, "bytes": data, "t": time.time()}
     return doc_id
@@ -133,7 +140,8 @@ def analyze():
     if doc.needs_pass:
         return jsonify(error="This PDF is password-protected."), 400
     detect = request.form.get("detect", "1") != "0"
-    detected = cropper.detect_document(doc) if detect else [[] for _ in doc]
+    with _heavy:
+        detected = cropper.detect_document(doc) if detect else [[] for _ in doc]
     pages = [{"w": p.rect.width, "h": p.rect.height, "boxes": d} for p, d in zip(doc, detected)]
     doc.close()
     doc_id = _register(f.filename, data)
@@ -146,7 +154,9 @@ def page_png(doc_id, n):
     doc = fitz.open(stream=d["bytes"], filetype="pdf")
     if not 0 <= n < len(doc):
         abort(404)
-    png = doc[n].get_pixmap(dpi=110).tobytes("png")
+    page = doc[n]
+    png = page.get_pixmap(dpi=110).tobytes("png")
+    cropper._free_store(page)
     doc.close()
     return send_file(io.BytesIO(png), mimetype="image/png", max_age=3600)
 
@@ -160,7 +170,9 @@ def clean(doc_id):
     if not d:
         return jsonify(error="gone"), 404
     boxes = request.get_json()["boxes"]  # list (ikut muka) of list [x0,y0,x1,y1]
-    out, warnings = cropper.clean_bytes(d["bytes"], boxes, return_warnings=True)
+    with _heavy:
+        out, warnings = cropper.clean_bytes(d["bytes"], boxes, return_warnings=True)
+    DOCS.pop(doc_id, None)  # pelayar kini guna fail hasil (X-Doc-Id); salinan lama tak perlu
     new_id = _register(d["name"], out)
     resp = send_file(io.BytesIO(out), mimetype="application/pdf",
                      as_attachment=True, download_name=_out_name(d["name"]))

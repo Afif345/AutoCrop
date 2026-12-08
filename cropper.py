@@ -65,9 +65,43 @@ PAD = 1.0           # margin kecil (point) sekeliling setiap item
 CORNER = 80         # tanda potong: dalam 80pt dari penjuru muka surat
 
 
+_TEXT_FLAGS = fitz.TEXTFLAGS_DICT & ~fitz.TEXT_PRESERVE_IMAGES  # teks sahaja, gambar tak di-decode
+
+
+def _cache(page):
+    """Cache setiap muka (dalam dokumen itu sendiri) supaya teks & senarai gambar diekstrak
+    sekali sahaja. Dikosongkan oleh _clear_cache() bila PDF diubah."""
+    doc = page.parent
+    c = getattr(doc, "_autocrop_cache", None)
+    if c is None:
+        c = doc._autocrop_cache = {}
+    return c.setdefault(page.number, {})
+
+
+def _clear_cache(doc):
+    doc._autocrop_cache = {}
+
+
+def _free_store(page=None):
+    """Kosongkan cache gambar dalaman MuPDF (boleh mencecah ratusan MB untuk PDF scan).
+    Penting di server kecil (Render percuma: 512 MB) supaya tidak kehabisan memori.
+    Jika `page` diberi: hanya bila muka itu ada gambar besar (scan) - muka teks biasa
+    dibiarkan supaya font tidak perlu dimuat semula setiap muka (lebih laju)."""
+    if page is not None and not any(im[2] * im[3] > 1_000_000 for im in page.get_images(full=True)):
+        return
+    fitz.TOOLS.store_shrink(100)
+
+
+def _blocks(page):
+    c = _cache(page)
+    if "blocks" not in c:
+        c["blocks"] = page.get_text("dict", flags=_TEXT_FLAGS)["blocks"]
+    return c["blocks"]
+
+
 def _lines(page):
     """(teks penuh baris, bbox baris) untuk setiap baris teks."""
-    for b in page.get_text("dict")["blocks"]:
+    for b in _blocks(page):
         if b["type"] != 0:
             continue
         for line in b["lines"]:
@@ -83,7 +117,7 @@ def _lines(page):
 def _superscript_lines(page):
     """Bbox baris yang bermula dengan superskrip (cth nombor nota kaki "¹")."""
     out = set()
-    for b in page.get_text("dict")["blocks"]:
+    for b in _blocks(page):
         if b["type"] != 0:
             continue
         for line in b["lines"]:
@@ -99,7 +133,7 @@ def _superscript_lines(page):
 def _stamp_style_lines(page):
     """Bbox baris yang SEMUA tulisannya Courier biru (gaya cop eFILING)."""
     out = set()
-    for b in page.get_text("dict")["blocks"]:
+    for b in _blocks(page):
         if b["type"] != 0:
             continue
         for line in b["lines"]:
@@ -113,11 +147,14 @@ def _stamp_style_lines(page):
 
 
 def _image_rects(page):
-    out = []
-    for img in page.get_images(full=True):
-        for r in page.get_image_rects(img[0]):
-            out.append((img[0], r))
-    return out
+    c = _cache(page)
+    if "images" not in c:
+        out = []
+        for img in page.get_images(full=True):
+            for r in page.get_image_rects(img[0]):
+                out.append((img[0], r))
+        c["images"] = out
+    return list(c["images"])
 
 
 def _gray_image(page, xref, img_rect):
@@ -526,38 +563,45 @@ def _repeated_marks(doc, found):
 
 
 def detect_document(doc, remove_page_number=True):
-    found = [detect(p, remove_page_number) for p in doc]
-    _repeated_marks(doc, found)
+    _clear_cache(doc)
+    try:
+        found = []
+        for p in doc:
+            found.append(detect(p, remove_page_number))
+            _free_store(p)
+        _repeated_marks(doc, found)
+    finally:
+        _clear_cache(doc)  # bebaskan memori
+        _free_store()
     return found
+
+
+def _nan_quantile_rows(x, q):
+    """Persentil q (0-1) setiap baris x (2D), abaikan NaN - versi pantas (isih sekali gus)."""
+    srt = np.sort(x, axis=1)                       # NaN diisih ke hujung
+    n = np.sum(~np.isnan(x), axis=1)
+    idx = np.clip(np.rint(q * (n - 1)).astype(np.int64), 0, x.shape[1] - 1)
+    out = np.take_along_axis(srt, idx[:, None], axis=1)[:, 0]
+    out[n == 0] = np.nan
+    return out
 
 
 def _sliding_median(v, win):
     """Median bergerak (abaikan NaN) - licinkan nilai tepi supaya dakwat tak buat jalur."""
-    n = len(v)
-    if n == 0:
+    if len(v) == 0:
         return v
     half = max(win // 2, 1)
-    pad = np.concatenate([np.full(half, np.nan), v, np.full(half, np.nan)])
-    win_view = np.lib.stride_tricks.sliding_window_view(pad, 2 * half + 1)
-    with np.errstate(all="ignore"):
-        import warnings as _w
-        with _w.catch_warnings():
-            _w.simplefilter("ignore", RuntimeWarning)
-            out = np.nanmedian(win_view, axis=1)
-    return out
+    pad = np.concatenate([np.full(half, np.nan, np.float32), v.astype(np.float32), np.full(half, np.nan, np.float32)])
+    return _nan_quantile_rows(np.lib.stride_tricks.sliding_window_view(pad, 2 * half + 1), 0.5)
 
 
 def _edge_values(a, mask, sl_rows, sl_cols, axis):
     """Warna kertas di satu jalur tepi: persentil ke-65 (kertas, bukan dakwat), NaN jika tiada."""
     blk = a[sl_rows, sl_cols].astype(np.float32)
-    m = mask[sl_rows, sl_cols]
     if blk.size == 0:
         return None
-    blk = np.where(m, np.nan, blk)
-    import warnings as _w
-    with _w.catch_warnings():
-        _w.simplefilter("ignore", RuntimeWarning)
-        v = np.nanpercentile(blk, 65, axis=axis)
+    blk = np.where(mask[sl_rows, sl_cols], np.nan, blk)
+    v = _nan_quantile_rows(blk if axis == 1 else blk.T, 0.65)
     return v if np.isfinite(v).any() else None
 
 
@@ -696,6 +740,7 @@ def apply_boxes(doc, boxes_per_page):
     for page in doc:
         for im in page.get_images(full=True):
             uses[im[0]] = uses.get(im[0], 0) + 1
+    _clear_cache(doc)
     for page, boxes in zip(doc, boxes_per_page):
         if not boxes:
             continue
@@ -706,6 +751,8 @@ def apply_boxes(doc, boxes_per_page):
             images=fitz.PDF_REDACT_IMAGE_PIXELS,          # imej lain yang tersentuh hanya dipadam bahagian dalam kotak
             graphics=fitz.PDF_REDACT_LINE_ART_REMOVE_IF_COVERED,  # garisan/jadual luar kotak tak terusik
         )
+        _clear_cache(doc)
+        _free_store(page)
         if scan_img:
             # gantikan gambar imbasan dengan versi yang kawasan kotaknya sewarna kertas
             data, iw, ih, nch, jpeg = scan_img
@@ -748,6 +795,7 @@ def check_lost_words(before_doc, after_doc, boxes_per_page):
             inside = sum(abs(r & b) for b in rects)
             if inside < 0.5 * max(abs(r), 1e-6):
                 lost.append(t)
+        _free_store(pb)
         if lost:
             warnings.append(f"Page {i + 1}: {len(lost)} word(s) also removed: {' '.join(lost[:10])}")
     return warnings
@@ -791,6 +839,8 @@ def check_scan_cuts(before_doc, boxes_per_page):
                 c_out = area - c_in
                 if c_in >= 3 and c_out >= 3:  # sebahagian dalam, sebahagian luar kotak
                     cut += 1
+        del a, ink, lab
+        _free_store(page)
         if cut:
             warnings.append(f"Page {i + 1}: {cut} piece(s) of scanned writing cut at a box edge")
     return warnings
@@ -803,11 +853,14 @@ def clean_bytes(pdf_bytes, boxes_per_page=None, remove_page_number=True, return_
     apply_boxes(doc, boxes_per_page)
     data = doc.tobytes(garbage=3, deflate=True)
     doc.close()
+    _free_store()
     if not return_warnings:
         return data
     before = fitz.open(stream=pdf_bytes, filetype="pdf")
     after = fitz.open(stream=data, filetype="pdf")
     warnings = check_lost_words(before, after, boxes_per_page) + check_scan_cuts(before, boxes_per_page)
+    before.close(); after.close()
+    _free_store()
     return data, warnings
 
 
