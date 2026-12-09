@@ -81,6 +81,13 @@
   .zone input { max-width:100%; font:inherit; font-size:13px; color:inherit; }
   .zone input::file-selector-button { font:inherit; font-weight:700; border:0; border-radius:99px; padding:10px 18px; margin-right:10px; cursor:pointer; background:var(--accent); color:var(--ink); }
   .zone small, .zone .note { font-size:13px; line-height:1.5; opacity:.9; }
+  .fswarn { background:#3a1620; border:2px solid #ff8b9c; color:#ffe3e8; border-radius:14px; padding:14px 16px; font-size:14px; line-height:1.5; display:flex; flex-direction:column; gap:8px; }
+  .fswarn b { color:#ffb3c0; font-size:15px; }
+  .fswarn .row { display:flex; flex-wrap:wrap; gap:8px; }
+  .fswarn button { font-size:13px; padding:7px 12px; }
+  .fswarn.flash { animation:flash .5s 2; }
+  @keyframes flash { 50% { background:#7a2236; } }
+  #dlMode { background:#3a1620; color:#ffb3c0; border:1px solid #ff8b9c; border-radius:99px; padding:3px 10px; font-size:12px; }
   .when { display:none !important; }
   body[data-scene=idle] .when.idle, body[data-scene=working] .when.working,
   body[data-scene=done] .when.done, body[data-scene=warn] .when.warn { display:block !important; }
@@ -187,6 +194,7 @@
   <button id="btnSaveAll" class="hidden">💾 Save all</button>
   <button class="secondary" id="btnReset" disabled>Close files</button>
   <button class="secondary hidden" id="btnAdv" disabled title="Choose which pages the selected box is used on (click a box first)">⧉ Advanced Crop</button>
+  <span id="dlMode" class="hidden" title="This browser cannot write into your files. Open this page in Microsoft Edge or Google Chrome to save into the same file.">⚠ Download mode – use Edge or Chrome to save into the same file</span>
   <span id="status"></span>
   <nav id="tabs" class="hidden"></nav>
 </header>
@@ -196,6 +204,13 @@
   <div class="col">
     <h1>BURN THE<br>STAMPS</h1>
     <p class="lead">Baby dragon scans your case PDFs and torches every stamp it finds.</p>
+    <div id="fsWarn" class="fswarn hidden" role="alert">
+      <b>⚠ <span id="fsWhy"></span></b>
+      <span>To save straight into the <b>same file</b> (no download), open this page in <b>Microsoft Edge</b> or <b>Google Chrome</b>.</span>
+      <span id="fsHint"></span>
+      <div class="row"><button type="button" id="btnCopyLink">📋 Copy link for Edge / Chrome</button>
+        <button type="button" class="secondary" id="btnPlainOpen">Open files anyway (results are downloaded)</button></div>
+    </div>
     <div class="zone">
       <b class="big">OPEN CASE PDFs</b>
       <button type="button" id="btnOpen" class="open">📂 Open PDF files</button>
@@ -510,15 +525,43 @@ async function openHandles(hs){
   return loadDocs(pdfs.map(h => ({name: h.name, handle: h})));
 }
 
+// Pelayar tanpa simpan-ke-fail: beritahu dengan jelas (jangan muat turun secara senyap)
+function browserName(){
+  const ua = navigator.userAgent;
+  if (navigator.brave) return 'Brave';
+  if (/Firefox\//.test(ua)) return 'Firefox';
+  if (/Electron|Code\/|Antigravity/i.test(ua) || window.top !== window) return 'The browser inside your code editor';
+  if (/Safari\//.test(ua) && !/Chrome|Chromium|Edg\//.test(ua)) return 'Safari';
+  return 'This browser';
+}
+function showFsWarn(why, hint = ''){
+  $('#fsWhy').textContent = why;
+  $('#fsHint').textContent = hint;
+  const w = $('#fsWarn');
+  w.classList.remove('hidden', 'flash'); void w.offsetWidth; w.classList.add('flash');
+  if (w.scrollIntoView) w.scrollIntoView({block: 'center', behavior: 'smooth'});
+}
+const noFsWhy = () => `${browserName()} cannot save straight into your files – results would be downloaded as new files.`;
+const noFsHint = () => navigator.brave ? 'In Brave you can also turn it on: open brave://flags, search "File System Access API", set it to Enabled and restart Brave.' : '';
+if (!FS) showFsWarn(noFsWhy(), noFsHint());
+$('#btnCopyLink').onclick = () => {
+  const url = location.href;
+  (navigator.clipboard ? navigator.clipboard.writeText(url) : Promise.reject())
+    .then(() => setStatus('Link copied – paste it into the address bar of Edge or Chrome.'),
+          () => window.prompt('Copy this link and open it in Edge or Chrome:', url));
+};
+$('#btnPlainOpen').onclick = () => $('#fileInput').click();
+
 async function pickFiles(){
-  if (!FS) return $('#fileInput').click();   // pelayar tanpa File System Access API
+  if (!FS) return showFsWarn(noFsWhy(), noFsHint());  // tiada muat turun senyap
   let hs;
   try {
     hs = await window.showOpenFilePicker({multiple: true, id: 'autocrop-open',
       types: [{description: 'PDF files', accept: {'application/pdf': ['.pdf']}}]});
   } catch (e) {
     if (e.name === 'AbortError') return;     // pengguna tekan Cancel
-    return $('#fileInput').click();
+    return showFsWarn(`The Open window cannot be shown here (${e.message}).`,
+      'If this page is open inside your code editor or another app, open it in a normal Edge or Chrome window instead.');
   }
   return openHandles(hs);
 }
@@ -1015,6 +1058,10 @@ cleanDoc = async function(d){
 $('#btnReset').addEventListener('click', () => { if (!docs.length) { setScene('idle'); $('#buddy').classList.add('off'); } });
 // Klik di mana-mana dalam kotak -> dialog Open (lokasi fail diketahui -> Save terus ke fail asal)
 $('.zone').addEventListener('click', e => { if (e.target !== $('#fileInput')) pickFiles(); });
+// Edit fail tanpa lokasi -> tanda "Download mode" di atas supaya jelas
+const realRenderTabs = renderTabs;
+renderTabs = function(){ realRenderTabs(); $('#dlMode').classList.toggle('hidden', !(state && !state.handle)); };
+$('#btnReset').addEventListener('click', () => { if (!docs.length) { $('#dlMode').classList.add('hidden'); $('#btnSave').textContent = '💾 Save'; } });
 </script>
 </body>
 </html>
