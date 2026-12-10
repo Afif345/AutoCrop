@@ -142,10 +142,34 @@ def analyze():
     detect = request.form.get("detect", "1") != "0"
     with _heavy:
         detected = cropper.detect_document(doc) if detect else [[] for _ in doc]
-    pages = [{"w": p.rect.width, "h": p.rect.height, "boxes": d} for p, d in zip(doc, detected)]
+        # perkataan sedia ada di luar kotak: 0 / sedikit = muka imbasan (perlu OCR)
+        words = [_count_words(p, d) for p, d in zip(doc, detected)]
+    pages = [{"w": p.rect.width, "h": p.rect.height, "boxes": d, "words": n}
+             for p, d, n in zip(doc, detected, words)]
     doc.close()
     doc_id = _register(f.filename, data)
     return jsonify(id=doc_id, name=f.filename, pages=pages)
+
+
+def _count_words(page, boxes):
+    rects = [fitz.Rect(b["rect"]) for b in boxes]
+    n = sum(1 for w in page.get_text("words") if not any(fitz.Rect(w[:4]).intersects(r) for r in rects))
+    return n
+
+
+@app.get("/api/ocrimg/<doc_id>/<int:n>.jpg")
+def ocr_image(doc_id, n):
+    """Gambar muka resolusi tinggi (kelabu) untuk OCR. OCR dibuat dalam pelayar pengguna."""
+    d = _get(doc_id) or abort(404)
+    doc = fitz.open(stream=d["bytes"], filetype="pdf")
+    if not 0 <= n < len(doc):
+        abort(404)
+    page = doc[n]
+    dpi = min(300, 4200 * 72 / max(page.rect.width, page.rect.height, 1))  # had saiz muka besar
+    jpg = page.get_pixmap(dpi=int(dpi), colorspace=fitz.csGRAY).tobytes("jpg", jpg_quality=90)
+    cropper._free_store(page)
+    doc.close()
+    return send_file(io.BytesIO(jpg), mimetype="image/jpeg", max_age=600)
 
 
 @app.get("/api/page/<doc_id>/<int:n>.png")
@@ -169,9 +193,11 @@ def clean(doc_id):
     d = _get(doc_id)
     if not d:
         return jsonify(error="gone"), 404
-    boxes = request.get_json()["boxes"]  # list (ikut muka) of list [x0,y0,x1,y1]
+    body = request.get_json()
+    boxes = body["boxes"]  # list (ikut muka) of list [x0,y0,x1,y1]
+    ocr = body.get("ocr") or None  # {muka: [baris]} - teks OCR dari pelayar (pilihan)
     with _heavy:
-        out, warnings = cropper.clean_bytes(d["bytes"], boxes, return_warnings=True)
+        out, warnings = cropper.clean_bytes(d["bytes"], boxes, return_warnings=True, ocr=ocr)
     DOCS.pop(doc_id, None)  # pelayar kini guna fail hasil (X-Doc-Id); salinan lama tak perlu
     new_id = _register(d["name"], out)
     resp = send_file(io.BytesIO(out), mimetype="application/pdf",

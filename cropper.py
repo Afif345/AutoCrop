@@ -772,6 +772,71 @@ def apply_boxes(doc, boxes_per_page):
     return doc
 
 
+_OCR_FONT = None
+
+
+def add_ocr_layer(doc, ocr, boxes_per_page=None):
+    """
+    OCR (macam Nitro "Make searchable"): tambah lapisan teks HALIMUNAN di atas gambar imbasan
+    supaya teks boleh dicari / disalin. Rupa halaman tidak berubah langsung.
+
+    ocr: {indeks_muka: [ {"top": y, "base": y, "w": [[teks, x0, y0, x1, y1], ...]}, ... ]}
+         koordinat dalam point, sama seperti kotak (muka seperti yang dilihat).
+    Perkataan yang berada dalam kotak buang tidak dimasukkan (ia sudah dibuang).
+    Pulangkan bilangan perkataan yang dimasukkan.
+    """
+    global _OCR_FONT
+    if _OCR_FONT is None:
+        _OCR_FONT = fitz.Font("helv")
+    font = _OCR_FONT
+    total = 0
+    for key, lines in (ocr or {}).items():
+        try:
+            i = int(key)
+        except (TypeError, ValueError):
+            continue
+        if not 0 <= i < len(doc) or not isinstance(lines, list):
+            continue
+        page = doc[i]
+        rects = [fitz.Rect(b) for b in (boxes_per_page[i] if boxes_per_page and i < len(boxes_per_page) else [])]
+        # muka seperti dilihat -> ruang PDF (termasuk muka yang diputar)
+        to_pdf = ~(page.transformation_matrix * page.rotation_matrix)
+        ops = []
+        for ln in lines[:2000]:
+            try:
+                top, base = float(ln["top"]), float(ln["base"])
+                words = ln["w"][:500]
+            except (KeyError, TypeError, ValueError):
+                continue
+            fs = max(2.0, (base - top) / 0.72)            # tinggi huruf besar ~0.72 em
+            for w in words:
+                try:
+                    t = str(w[0]).strip()
+                    x0, y0, x1, y1 = (float(v) for v in w[1:5])
+                except (TypeError, ValueError, IndexError):
+                    continue
+                if not t or x1 - x0 < 0.5:
+                    continue
+                r = fitz.Rect(x0, y0, x1, y1)
+                if any(abs(r & b) > 0.3 * max(abs(r), 1e-6) for b in rects):
+                    continue                              # dalam kotak buang
+                raw = t.encode("cp1252", "replace")
+                tl = font.text_length(raw.decode("cp1252"), 1)
+                if tl <= 0:
+                    continue
+                m = fitz.Matrix((x1 - x0) / tl, 0, 0, -fs, x0, base) * to_pdf
+                ops.append("%.4f %.4f %.4f %.4f %.2f %.2f Tm <%s> Tj" % (*m, raw.hex()))
+        if not ops:
+            continue
+        fx = page.insert_font(fontname="helv")
+        doc.xref_set_key(fx, "Encoding", "/WinAnsiEncoding")
+        page.wrap_contents()                              # elak CTM kandungan asal terbawa
+        stream = "q BT 3 Tr /helv 1 Tf\n" + "\n".join(ops) + "\nET Q"   # 3 Tr = halimunan
+        fitz.TOOLS._insert_contents(page, stream.encode("latin-1"), 1)
+        total += len(ops)
+    return total
+
+
 def _words(page):
     return [(w[4], fitz.Rect(w[:4])) for w in page.get_text("words")]
 
@@ -846,11 +911,14 @@ def check_scan_cuts(before_doc, boxes_per_page):
     return warnings
 
 
-def clean_bytes(pdf_bytes, boxes_per_page=None, remove_page_number=True, return_warnings=False):
+def clean_bytes(pdf_bytes, boxes_per_page=None, remove_page_number=True, return_warnings=False,
+                ocr=None):
     doc = fitz.open(stream=pdf_bytes, filetype="pdf")
     if boxes_per_page is None:
         boxes_per_page = [[b["rect"] for b in page] for page in detect_document(doc, remove_page_number)]
     apply_boxes(doc, boxes_per_page)
+    if ocr:
+        add_ocr_layer(doc, ocr, boxes_per_page)
     data = doc.tobytes(garbage=3, deflate=True)
     doc.close()
     _free_store()

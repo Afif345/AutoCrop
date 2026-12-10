@@ -87,6 +87,12 @@
   .fswarn button { font-size:13px; padding:7px 12px; }
   .fswarn.flash { animation:flash .5s 2; }
   @keyframes flash { 50% { background:#7a2236; } }
+  .modal .prog { margin:10px 0 4px; }
+  .modal .prog .track { height:10px; border:1px solid #8fd8ff; border-radius:99px; overflow:hidden; }
+  .modal .prog .fill { height:100%; width:0; background:#8fd8ff; transition:width .3s; }
+  .modal .prog .msg { font-size:12px; color:#b3c3e4; margin-top:6px; }
+  .modal .warnline { color:#ffd479; }
+  .page .num .ocrtag { display:inline-block; margin-top:4px; font-size:10px; background:#8fd8ff; color:#0a1226; border-radius:4px; padding:1px 4px; }
   #dlMode { background:#3a1620; color:#ffb3c0; border:1px solid #ff8b9c; border-radius:99px; padding:3px 10px; font-size:12px; }
   .when { display:none !important; }
   body[data-scene=idle] .when.idle, body[data-scene=working] .when.working,
@@ -194,6 +200,7 @@
   <button id="btnSaveAll" class="hidden">💾 Save all</button>
   <button class="secondary" id="btnReset" disabled>Close files</button>
   <button class="secondary hidden" id="btnAdv" disabled title="Choose which pages the selected box is used on (click a box first)">⧉ Advanced Crop</button>
+  <button class="secondary hidden" id="btnOcr" title="OCR: recognise the text in scanned pages so it can be searched and copied">🔤 OCR</button>
   <span id="dlMode" class="hidden" title="This browser cannot write into your files. Open this page in Microsoft Edge or Google Chrome to save into the same file.">⚠ Download mode – use Edge or Chrome to save into the same file</span>
   <span id="status"></span>
   <nav id="tabs" class="hidden"></nav>
@@ -280,6 +287,35 @@
   </div>
 </div>
 
+<div id="ocrDlg" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="ocrTitle">
+  <div class="dlg">
+    <h3 id="ocrTitle">🔤 OCR – make searchable</h3>
+    <p class="sub">Recognise the text in scanned pages so it can be <b>searched and copied</b>. The pages look exactly the same.</p>
+    <fieldset id="ocrRange">
+      <legend>Page range</legend>
+      <div class="grid">
+        <label><input type="radio" name="ocrMode" value="scan"> <span id="ocrScanLbl">Scanned pages</span></label>
+        <label><input type="radio" name="ocrMode" value="all"> All</label>
+        <label><input type="radio" name="ocrMode" value="current"> <span id="ocrCurLbl">Current page</span></label>
+        <label class="pages"><input type="radio" name="ocrMode" value="pages"> Pages:
+          <input type="text" id="ocrPages" placeholder="e.g. 1-6, 8-" autocomplete="off"> <span id="ocrOf">of 1</span></label>
+      </div>
+    </fieldset>
+    <label class="row" id="ocrLangRow">Language:
+      <select id="ocrLang">
+        <option value="eng+msa">English + Malay</option>
+        <option value="eng">English</option>
+        <option value="msa">Malay</option>
+      </select>
+    </label>
+    <p class="preview" id="ocrPreview"></p>
+    <div class="prog hidden" id="ocrProg"><div class="track"><div class="fill" id="ocrFill"></div></div><div class="msg" id="ocrMsg"></div></div>
+    <p class="tip">OCR runs on this computer. The first time, the OCR engine (about 5 MB) is downloaded.
+      The text is put into the file when you press <b>💾 Save</b>; text inside the red / orange boxes is left out.</p>
+    <div class="btns"><button class="secondary" id="ocrCancel">Cancel</button><button id="ocrOk">Start OCR</button></div>
+  </div>
+</div>
+
 <div id="permDlg" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="permText">
   <div class="dlg">
     <h3>💾 Save into the file</h3>
@@ -297,6 +333,7 @@
   Boxes on several pages are linked (dashed border) – moving or resizing one moves them all.
   ✕ removes the box from <b>that page only</b>; "Remove on all pages" removes the whole set.
   Hold <b>Alt</b> while dragging to adjust one page only.<br>
+  <b>🔤 OCR</b>: recognises the text in scanned pages so the saved file can be searched and copied (like Nitro's OCR). Pages with OCR text show an <b>OCR</b> tag; the text goes into the file when you Save.<br>
   Several files: click a file tab at the top to switch – your edits in each file are kept.<br>
   <b>💾 Save</b> (or <b>Ctrl+S</b>) = write the file you are viewing straight back into the original file (same name, same folder);
   <b>Save all</b> = every file with changes. On a tab, ● = not saved yet, ✓ = saved.
@@ -320,7 +357,7 @@ const nItems = d => d.pages.reduce((a,p)=>a+p.boxes.length,0);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const postJSON = (url, body) => fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
 // "Disimpan" = kotak sekarang sama dengan masa Save terakhir
-const sig = d => JSON.stringify(d.pages.map(p => p.boxes.map(b => b.rect)));
+const sig = d => JSON.stringify([d.pages.map(p => p.boxes.map(b => b.rect)), Object.keys(d.ocr || {})]);
 const unsaved = d => d.savedSig !== sig(d);
 
 // Edge / Chrome: buka & simpan terus ke fail dalam komputer (File System Access API).
@@ -479,7 +516,7 @@ async function loadDocs(jobs){
       entry = await histAdd({name: file.name, status: 'Opened', handle: job.handle || null});
       const j = await upload(file, file.name);
       Object.assign(j, {handle: job.handle || null, src: file, hid: entry.hid,
-                        lastModified: file.lastModified, size: file.size, savedSig: null}); // kotak auto belum disimpan
+                        lastModified: file.lastModified, size: file.size, savedSig: null, ocr: {}}); // kotak auto belum disimpan
       await histUpdate(entry.hid, {pages: j.pages.length, boxes: nItems(j)});
       opened.push(j);
     } catch (e) {
@@ -493,7 +530,7 @@ async function loadDocs(jobs){
   if (!opened.length) return setStatus('No file could be opened.');
   docs = opened;
   $('#drop').classList.add('hidden'); $('#history').classList.add('hidden');
-  $('#help').classList.remove('hidden'); $('#btnAdv').classList.remove('hidden');
+  $('#help').classList.remove('hidden'); $('#btnAdv').classList.remove('hidden'); $('#btnOcr').classList.remove('hidden');
   $('#btnSave').disabled = false; $('#btnReset').disabled = false;
   $('#btnSaveAll').classList.toggle('hidden', docs.length < 2);
   $('#tabs').classList.toggle('hidden', docs.length < 2);
@@ -615,7 +652,7 @@ async function ensureWrite(d){
 // Hantar kotak ke server -> PDF hasil. Server lupa fail (mula semula) -> hantar semula & cuba lagi.
 async function cleanFetch(d, boxes){
   for (let tries = 0; ; tries++) {
-    const r = await postJSON(`/api/clean/${d.id}`, {boxes});
+    const r = await postJSON(`/api/clean/${d.id}`, {boxes, ocr: d.ocr || {}});
     if (r.ok) return r;
     if (r.status === 401) throw new Error('Signed out – please reload the page and sign in again.');
     if (r.status !== 404 || tries) throw new Error(`processing error (${r.status})`);
@@ -661,6 +698,8 @@ async function cleanDoc(d){
   d.src = new File([out], d.name, {type: 'application/pdf'});
   if (newId) d.id = newId;
   d.pages.forEach(p => { p.boxes = []; });
+  for (const [i, lines] of Object.entries(d.ocr || {})) d.pages[i].words = (d.pages[i].words || 0) + lines.reduce((a, l) => a + l.w.length, 0);
+  d.ocr = {};
   d.savedSig = sig(d);
   if (d === state) { sel = null; $('#btnAdv').disabled = true; render(); }
   return warnings;
@@ -673,7 +712,8 @@ function render(){
     const scale = maxW / p.w;
     const el = document.createElement('div');
     el.className = 'page'; el.style.width = p.w*scale+'px'; el.style.height = p.h*scale+'px';
-    el.innerHTML = `<span class="num">${i+1}</span><img loading="lazy" src="/api/page/${state.id}/${i}.png">`;
+    const tag = state.ocr && state.ocr[i] ? '<br><b class="ocrtag" title="OCR text will be added when you Save">OCR</b>' : '';
+    el.innerHTML = `<span class="num">${i+1}${tag}</span><img loading="lazy" src="/api/page/${state.id}/${i}.png">`;
     el._scale = scale; el._i = i;
     const img = el.querySelector('img'), d = state;
     if (img) img.onerror = () => {               // server mula semula -> hantar semula fail, muat semula gambar
@@ -839,6 +879,181 @@ $('#advPages').onkeydown = e => { if (e.key === 'Enter') okAdv(); };
 $('#advDlg').onmousedown = e => { if (e.target === $('#advDlg')) closeAdv(); };   // klik di luar = Cancel
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && advBox) closeAdv(); });
 
+// ---- OCR (macam Nitro): teks dalam muka imbasan boleh dicari & disalin ----------------
+// OCR dibuat dalam pelayar (Tesseract.js) - server kecil tidak dibebankan.
+// Hasil (perkataan + kedudukan) dihantar bersama Save; server menulisnya sebagai teks halimunan.
+const OCR_LIB = 'https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js';
+const SCAN_WORDS = 20;            // kurang perkataan daripada ini = muka imbasan
+let ocrRun = null;                // {cancel, workers} semasa OCR berjalan
+let ocrLast = {mode: 'scan', text: '', lang: 'eng+msa'};
+let ocrLibP = null;
+function loadOcrLib(){
+  return ocrLibP || (ocrLibP = new Promise((res, rej) => {
+    if (window.Tesseract) return res(window.Tesseract);
+    const sc = document.createElement('script');
+    sc.src = OCR_LIB; sc.async = true;
+    sc.onload = () => window.Tesseract ? res(window.Tesseract) : rej(new Error('OCR engine not loaded'));
+    sc.onerror = () => { ocrLibP = null; sc.remove(); rej(new Error('The OCR engine could not be downloaded – check the internet connection and try again.')); };
+    document.head.appendChild(sc);
+  }));
+}
+const scanPages = d => d.pages.map((p, i) => (p.words ?? 0) < SCAN_WORDS ? i : -1).filter(i => i >= 0);
+function currentPage(){                      // muka yang sedang dilihat
+  const els = document.querySelectorAll('.page'), mid = window.innerHeight * 0.35;
+  for (const el of els) if (el.getBoundingClientRect().bottom > mid) return el._i;
+  return 0;
+}
+function ocrRead(){
+  const r = document.querySelector('input[name=ocrMode]:checked');
+  return {mode: r ? r.value : 'scan', text: $('#ocrPages').value, lang: $('#ocrLang').value};
+}
+function ocrTargets(o){
+  const n = state.pages.length;
+  const idx = o.mode === 'scan' ? scanPages(state)
+            : o.mode === 'all' ? Array.from({length: n}, (_, k) => k)
+            : o.mode === 'current' ? [ocrCur]
+            : parsePages(o.text, n).map(k => k - 1);
+  if (!idx.length) throw new Error(o.mode === 'scan' ? 'No scanned pages found – every page already has text. Choose All or Pages to OCR anyway.' : 'No pages chosen.');
+  return idx;
+}
+function ocrPreview(){
+  const o = ocrRead();
+  try {
+    const idx = ocrTargets(o);
+    const has = idx.filter(i => (state.pages[i].words ?? 0) >= SCAN_WORDS).map(i => i + 1);
+    $('#ocrPreview').innerHTML = esc(`OCR will run on ${idx.length} page${idx.length > 1 ? 's' : ''}: ${formatPages(idx.map(k => k + 1))}`)
+      + (has.length ? `<br><span class="warnline">${esc(`Page(s) ${formatPages(has)} already have text – it would be there twice.`)}</span>` : '');
+    $('#ocrPreview').classList.remove('bad'); $('#ocrPages').classList.remove('bad'); $('#ocrOk').disabled = false;
+  } catch (e) {
+    $('#ocrPreview').textContent = e.message;
+    $('#ocrPreview').classList.add('bad'); $('#ocrPages').classList.toggle('bad', o.mode === 'pages'); $('#ocrOk').disabled = true;
+  }
+}
+let ocrCur = 0;
+function openOcr(){
+  if (!state || ocrRun) return;
+  ocrCur = currentPage();
+  const n = state.pages.length, nScan = scanPages(state).length;
+  const o = ocrLast.mode === 'scan' && !nScan ? {...ocrLast, mode: 'all'} : ocrLast;
+  document.querySelectorAll('input[name=ocrMode]').forEach(r => { r.checked = r.value === o.mode; });
+  $('#ocrPages').value = o.text || '';
+  $('#ocrLang').value = o.lang;
+  $('#ocrOf').textContent = `of ${n}`;
+  $('#ocrCurLbl').textContent = `Current page (${ocrCur + 1})`;
+  $('#ocrScanLbl').textContent = `Scanned pages – no text yet (${nScan})`;
+  ocrBusy(false);
+  $('#ocrDlg').classList.remove('hidden');
+  ocrPreview();
+}
+function ocrBusy(on){
+  $('#ocrProg').classList.toggle('hidden', !on);
+  $('#ocrRange').disabled = on; $('#ocrLang').disabled = on;
+  $('#ocrOk').classList.toggle('hidden', on);
+  $('#ocrCancel').textContent = on ? 'Stop' : 'Cancel';
+  if (on) { $('#ocrFill').style.width = '0'; $('#ocrMsg').textContent = ''; }
+}
+function closeOcr(force){
+  if (ocrRun) { if (!force) return ocrRun.cancel(); ocrRun.cancel(); }
+  $('#ocrDlg').classList.add('hidden');
+}
+// Hasil Tesseract (piksel) -> baris dalam point: {top, base, w: [[teks, x0, y0, x1, y1]]}
+function ocrLines(data, k){
+  const out = [];
+  for (const bl of data.blocks || []) for (const pa of bl.paragraphs || []) for (const ln of pa.lines || []) {
+    const words = (ln.words || []).filter(w => w.text && w.text.trim() && w.confidence >= 15);
+    if (!words.length) continue;
+    const b = ln.bbox, bs = ln.baseline || {};
+    const base = bs.has_baseline !== false && bs.y0 != null ? (bs.y0 + bs.y1) / 2 : b.y1 - 0.2 * (b.y1 - b.y0);
+    if (base <= b.y0) continue;
+    out.push({top: b.y0 * k, base: base * k,
+              w: words.map(w => [w.text.trim(), w.bbox.x0 * k, w.bbox.y0 * k, w.bbox.x1 * k, w.bbox.y1 * k])});
+  }
+  return out;
+}
+async function ocrImage(d, i){
+  for (let tries = 0; ; tries++) {
+    const r = await fetch(`/api/ocrimg/${d.id}/${i}.jpg`);
+    if (r.ok) return r.blob();
+    if (r.status === 401) throw new Error('Signed out – please reload the page and sign in again.');
+    if (r.status !== 404 || tries) throw new Error(`server error ${r.status}`);
+    await recoverDoc(d);
+  }
+}
+async function runOcr(){
+  const o = ocrRead();
+  let idx;
+  try { idx = ocrTargets(o); } catch (e) { return ocrPreview(); }
+  ocrLast = o;
+  const d = state, langs = o.lang.split('+');
+  let stop = false, done = 0, words = 0;
+  const workers = [];
+  let onStop; const stopP = new Promise((_, rej) => { onStop = () => rej(new Error('stopped')); });
+  stopP.catch(() => {});
+  const orStop = pr => Promise.race([pr, stopP]);   // Stop tidak menunggu kerja yang sedang berjalan
+  ocrRun = {cancel: () => { if (stop) return; stop = true; onStop(); $('#ocrMsg').textContent = 'Stopping…';
+                            workers.forEach(w => w.terminate().catch(() => {})); }};
+  ocrBusy(true);
+  if (window.setScene) setScene('working');
+  const msg = t => { $('#ocrMsg').textContent = t; setStatus(`OCR – ${d.name}: ${t}`); };
+  const fail = [];
+  try {
+    msg('Loading the OCR engine…');
+    const T = await orStop(loadOcrLib());
+    const nw = Math.max(1, Math.min(idx.length, Math.floor((navigator.hardwareConcurrency || 2) / 2), 3));
+    for (let k = 0; k < nw && !stop; k++) workers.push(await orStop(T.createWorker(langs, 1)));
+    if (stop) throw new Error('stopped');
+    msg(`Reading page 1 of ${idx.length}…`);
+    const queue = [...idx];
+    const res = {};
+    await Promise.all(workers.map(async w => {
+      while (queue.length && !stop) {
+        const i = queue.shift();
+        try {
+          const blob = await orStop(ocrImage(d, i));
+          const bmp = await createImageBitmap(blob);
+          const k = d.pages[i].w / bmp.width; bmp.close && bmp.close();
+          const {data} = await orStop(w.recognize(blob, {}, {blocks: true, text: false}));
+          if (stop) return;
+          res[i] = ocrLines(data, k);
+          words += res[i].reduce((a, l) => a + l.w.length, 0);
+        } catch (e) { if (!stop) fail.push(`page ${i + 1}: ${e.message || e}`); }
+        done++;
+        $('#ocrFill').style.width = (done / idx.length * 100) + '%';
+        if (!stop) msg(`Read ${done} of ${idx.length} page${idx.length > 1 ? 's' : ''} · ${words} words`);
+      }
+    }));
+    // simpan hasil (termasuk muka yang siap sebelum Stop)
+    const got = Object.keys(res).filter(i => res[i].length);
+    got.forEach(i => { d.ocr[i] = res[i]; });
+    if (d === state) render();
+    renderTabs();
+    ocrRun = null; closeOcr(true);
+    const empty = Object.keys(res).length - got.length;
+    setStatus(got.length
+      ? `OCR ${stop ? 'stopped' : 'done'}: text found on ${got.length} page${got.length > 1 ? 's' : ''} (${words} words). Press 💾 Save to put it into the file.`
+      : stop ? 'OCR stopped.' : 'OCR found no text on these pages.');
+    if (empty && !stop) setStatus($('#status').textContent + ` No text found on ${empty} page(s).`);
+    if (fail.length) alert('OCR could not read some pages:\n\n' + fail.join('\n'));
+  } catch (e) {
+    ocrRun = null;
+    if (stop) { closeOcr(true); setStatus('OCR stopped.'); }
+    else { ocrBusy(false); $('#ocrPreview').textContent = e.message; $('#ocrPreview').classList.add('bad'); setStatus(`OCR failed: ${e.message}`); }
+  } finally {
+    ocrRun = null;
+    workers.forEach(w => w.terminate().catch(() => {}));
+    if (window.setScene) setScene('idle');
+  }
+}
+$('#btnOcr').onclick = openOcr;
+$('#ocrCancel').onclick = () => closeOcr();
+$('#ocrOk').onclick = runOcr;
+$('#ocrLang').onchange = ocrPreview;
+document.querySelectorAll('input[name=ocrMode]').forEach(r => { r.onchange = ocrPreview; });
+$('#ocrPages').oninput = () => { document.querySelectorAll('input[name=ocrMode]').forEach(r => { r.checked = r.value === 'pages'; }); ocrPreview(); };
+$('#ocrPages').onkeydown = e => { if (e.key === 'Enter' && !$('#ocrOk').disabled) runOcr(); };
+$('#ocrDlg').onmousedown = e => { if (e.target === $('#ocrDlg') && !ocrRun) closeOcr(); };
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#ocrDlg').classList.contains('hidden') && !ocrRun) closeOcr(); });
+
 function drawBoxes(el){
   el.querySelectorAll('.box').forEach(b => b.remove());
   const p = state.pages[el._i], s = el._scale;
@@ -963,7 +1178,7 @@ $('#btnReset').onclick = () => {
   if (open.length && !confirm(`${open.length} file(s) have changes that are not saved:\n${open.map(d => d.name).join('\n')}\n\nClose without saving?`)) return;
   docs = []; state = null; $('#pages').innerHTML=''; $('#tabs').innerHTML='';
   $('#drop').classList.remove('hidden'); $('#history').classList.remove('hidden');
-  $('#help').classList.add('hidden'); $('#btnAdv').classList.add('hidden'); closeAdv(); sel = null; $('#btnAdv').disabled = true;
+  $('#help').classList.add('hidden'); $('#btnAdv').classList.add('hidden'); $('#btnOcr').classList.add('hidden'); closeAdv(); closeOcr(true); sel = null; $('#btnAdv').disabled = true;
   $('#tabs').classList.add('hidden'); $('#btnSaveAll').classList.add('hidden');
   $('#btnSave').disabled = true; $('#btnReset').disabled = true; $('#fileInput').value=''; setStatus('');
   refreshHistory();

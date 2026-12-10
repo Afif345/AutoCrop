@@ -76,6 +76,12 @@ Up to 10 files; each opens in its own tab.
   missing, removed where not chosen). Boxes on several pages are linked (dashed border): moving or
   resizing one moves them all; "Remove on all pages" removes the whole set; hold **Alt** while
   dragging to adjust one page only.
+- **🔤 OCR** (like Nitro's OCR, next to Advanced Crop): recognises the text in scanned pages so
+  the saved file can be **searched and copied**. Choose **Scanned pages** (default – pages with no
+  text yet), **All**, **Current page** or **Pages**, and the language (English + Malay). OCR runs
+  in the browser (Tesseract.js, downloaded once from a CDN), so the small server is not loaded.
+  Pages done show an **OCR** tag; the text is written into the file as an invisible layer when
+  you **Save** – the pages look exactly the same, and text inside the boxes is left out.
 - Several files: click a file tab at the top to switch – edits in each file are kept.
   Any warnings are shown in a pop-up after saving.
 - **History** (below the Open box): every file you opened – date & time, name, pages, number of
